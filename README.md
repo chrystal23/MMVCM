@@ -37,29 +37,29 @@ The MMVCM function returns a list of estimation results:
 ### Examples
 An example input data with one index variable can be loaded using
 ```r
+library(MMVCM)
 data(syn_data_1d)
 ```
-which include an example response vector (length 2000) `yin`, a linear-coefficient covariate matrix (2000 x 2) `zin`, a varying-coefficient covariate matrix (2000 x 2) `xin`, and an index variable matrix (2000 x 1) `tin`. To implement our MMVCM method on this example data to detect jumps and estimate coefficients, we run
+which include an example response matrix (2000 x 1) `yin`, a linear-coefficient covariate matrix (2000 x 3) `zin`, a varying-coefficient covariate matrix (2000 x 2) `xin`, and an index variable matrix (2000 x 1) `tin`. To implement our MMVCM method on this example data to detect jumps and estimate coefficients, we run
 ```r
 set.seed(123)
 res_1d <- MMVCM(tin = tin, yin = yin, xin = xin, zin = zin)
 #> Part 1: Estimation of the linear part.
-#>   Bandwidth for Part 1: h_1 = 0.0141032264316281
+#>   Bandwidth for Part 1: h_1 = 0.0352580660790703
 #> Part 2: Estimation of the nonparametric part.
-#>   Selecting tuning parameters (h_tau, h_d, h_2) for Part 2 ...
-#>   Bandwidths for Part 2: h_tau = 0.11793200278167; h_d = 0.183449782104819; h_2 = 0.121207891747827
-#>   Threshold: zeta = 0.419961504585789
+#>   Bandwidths for Part 2: h_tau = 0.0917248910524097; h_d = 0.15724267037556; h_2 = 0.0950007800185672
+#>   Threshold: zeta = 0.308069013095616
 #>   Searching Stage starts...
-#>   Refining is not needed when m=1.
-#> Jump detection results:
-#>   alpha_0 no. 1 dimension --- jump location: 0.5  jump size: 0.688986924366104
-#>   alpha_1 no. 1 dimension --- jump location: 0.201986962169702, 0.507641359944367, 0.798013037830298  jump size: 0.835185426234261, -0.993902396429124, 1.0587339838777
-#>   alpha_2 no. 1 dimension --- jump location: 0.301324641446468, 0.698675358553532  jump size: -1.05791239105677, 0.771911159896618
-#> MSE: 0.498646946595941
+#>   Final jump estimates:
+#>     alpha_0 dimension 1 at 0.5 with size 0.519969961453578
+#>     alpha_1 dimension 1 at 0.197876419378783, 0.5, 0.793958078442265 with size 1.01897988673854, -0.87482433763144, 0.757568336420322
+#>     alpha_2 dimension 1 at 0.304027947705157, 0.695972052294843 with size -1.03819768505053, 0.786318699984154
+#> MSE: 0.486929719357935
 ```
-Here we leave other arguments as default so the the tuning parameters are calculated based on theoretical results or selected through cross validation by default, but users can also specify the tuning parameters via other function arguments if they have any prior knowledge.
+Here we leave other arguments as default so the tuning parameters are calculated based on theoretical results or selected through cross validation by default, but users can also specify the tuning parameters via other function arguments if they have any prior knowledge.
 The selected tuning parameters and detected jumps can be directly viewed in console outputs. Meanwhile, the complete estimation results, including the estimated jumps and coefficients, are stored in `res_1d`, and can be called using the following code:
 ```r
+j <- l <- 1L
 # linear coefficients
 res_1d$beta_hat
 # jump locations for alpha_j (the coefficient function for the j-th covariate in xin) over the index variable
@@ -77,6 +77,8 @@ pdat_1d = data.frame(t1 = rep(tin[,1], dim(xin)[2]+1),
 library(ggplot2)
 ggplot(pdat_1d, aes(x = t1, y = coefficient)) + geom_point() + facet_wrap(~term)
 ```
+The figure below compares the fitted and true coefficient curves.
+
 <img src="man/figures/alpha_hat_1d.png" width="100%" />
 
 ---
@@ -86,26 +88,28 @@ data(syn_data_2d)
 set.seed(123)
 res_2d <- MMVCM(tin = tin, yin = yin, xin = xin, zin = zin)
 #> Part 1: Estimation of the linear part.
-#>   Bandwidth for Part 1: h_1 = 0.0493612925106984
+#>   Bandwidth for Part 1: h_1 = 0.0705161321581405
 #> Part 2: Estimation of the nonparametric part.
-#>   Selecting tuning parameters (h_tau, h_d, h_2) for Part 2 ...
-#>   Bandwidths for Part 2: h_tau = 0.1310355586463; h_d = 0.314485340751119; h_2 = 0.222760449698709
-#>   Threshold: zeta = 0.396116153055595
+#>   Bandwidths for Part 2: h_tau = 0.15724267037556; h_d = 0.314485340751119; h_2 = 0.235864005563339
+#>   Threshold: zeta = 0.238900548345357
 #>   Searching Stage starts...
 #>   Refining Stage starts...
-#>     iteration 1
-#>     Refining stage successfully converges.
-#> Jump detection results:
-#>   alpha_0 no. 1 dimension --- no jump.
-#>   alpha_1 no. 1 dimension --- jump location: 0.300759201669002, 0.603310043579036  jump size: 1.1305253870458, -0.995637692506279
-#>   alpha_2 no. 1 dimension --- jump location: 0.5  jump size: -0.913409395458264
-#>   alpha_0 no. 2 dimension --- no jump.
-#>   alpha_1 no. 2 dimension --- jump location: 0.5  jump size: 0.895669173817275
-#>   alpha_2 no. 2 dimension --- no jump.
-#> MSE: 0.508780397403866
+#>   Refining Stage converged in 2 iteration(s).
+#>   Final jump estimates:
+#>     alpha_0 dimension 1 has no jump.
+#>     alpha_1 dimension 1 at 0.287490455632847, 0.602827198887332 with size 1.01877119255928, -1.2118571945587
+#>     alpha_2 dimension 1 at 0.493144853407511 with size -1.07423156389534
+#>     alpha_0 dimension 2 has no jump.
+#>     alpha_1 dimension 2 at 0.513710293184978 with size 0.659296095920349
+#>     alpha_2 dimension 2 has no jump.
+#> MSE: 0.506224144817577
 ```
+The refinement converges in two iterations. Six local Stage 1 fits had too few neighbors for the constant-coefficient average. The final fit returns predictions for all 2,000 observations.
+
 The estimation results for this example can be also be accessed through:
 ```r
+j <- 1L
+l <- 2L
 # linear coefficients
 res_2d$beta_hat
 # jump locations for alpha_j (the coefficient function for the j-th covariate in xin) over t_l (the l-th index dimension)
@@ -128,6 +132,8 @@ lattice::cloud(coefficient~t1*t2 | term, data = pdat_2d,
                par.settings = list(axis.line=list(col="transparent"),
                                    fontsize = list(text = 9))) 
 ```
+The figure below shows the true coefficient surfaces on the left and the estimates on the right.
+
 <img src="man/figures/alpha_hat_2d.png" width="100%" />
 
 ### Optional Inputs
@@ -142,11 +148,10 @@ When calling the main function MMVCM, users may specify the following optional i
 - `NbGrid` The number of grid points used for jump detection in each index dimension. Default is 101.
 - `nRegGrid` The number of grid points to generate output estimation, mainly for plotting purpose. Default is 101.
 - `kFolds` The number of folds for bandwidth cross validation selection. Default is 5.
-- `npoly` The degree of polynomial. Default is 1 for local linear smoothing.
-- `nder` The order of derivative, which should be smaller than npoly. Default is 0 for local linear smoothing.
+- `npoly` The polynomial degree argument. The current smoother is local linear.
+- `nder` The derivative order for the smoother used to calculate the automatic threshold. Default is 0.
 - `hkappa` A numeric value (> 1) for neighborhood width adjustment in jump detection to avoid repeated identification of the same jump. Default is 2.
 - `Refine` A boolean indicating whether to perform the Refining Stage (iterative refining) in jump detection.
 - `refine_tol` The tolerance value for the Refining Stage. Default is 1e-4.
 - `refine_maxiter` The maximum number of iterations allowed in the Refining Stage. Default is 10.
 - `verbose` A boolean indicating whether to output more information during function execution. Default is TRUE.
-

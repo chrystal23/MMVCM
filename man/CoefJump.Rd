@@ -14,65 +14,84 @@ CoefJump(
   h_tau,
   h_d,
   h_2,
-  zeta,
+  zeta = NULL,
   kernel = c("epan", "rect", "gauss", "gausvar", "quar"),
   NbGrid = 101,
   npoly = 1,
   nder = 0,
   hkappa = 2,
-  Refine = F,
+  Refine = FALSE,
   refine_tol = 1e-04,
   refine_maxiter = 10,
-  jumpcheck = T,
-  verbose = T
+  jumpcheck = TRUE,
+  verbose = TRUE,
+  h_1 = NULL,
+  rho_d_override = NULL
 )
 }
 \arguments{
-\item{tin}{A matrix containing the observed values of the index variables. Each column corresponds to one index variable.}
+\item{tin}{A matrix of observed index variables, with one variable per column.}
 
-\item{yin}{A vector containing the observed values of the response.}
+\item{yin}{A vector of observed responses.}
 
-\item{xin}{A matrix containing the observed values of the covariates. Each column corresponds to one covariate.}
+\item{xin}{A matrix of observed covariates, with one covariate per column.}
 
-\item{win}{A vector of weights for each observation. If win = NULL (Default), equal weights will be assigned.}
+\item{win}{A vector of nonnegative observation weights. The default assigns
+equal weights.}
 
-\item{tout}{A matrix containing the testing values of the index variables. Default is NULL.}
+\item{tout}{A matrix of prediction index values. The default uses \code{tin}.}
 
-\item{xout}{A matrix containing the testing values of the covariates. Default is NULL.}
+\item{xout}{A matrix of prediction covariates. Supply one row per row of
+\code{tout} to obtain predicted responses.}
 
-\item{h_tau}{The bandwidth for jump location estimation.}
+\item{h_tau}{The bandwidth for locating jumps.}
 
-\item{h_d}{The bandwidth for jump size estimation.}
+\item{h_d}{The bandwidth for estimating jump sizes.}
 
-\item{h_2}{The bandwidth for local kernel smoothing.}
+\item{h_2}{The bandwidth for smoothing after subtracting the estimated jumps.}
 
-\item{zeta}{The threshold value for change point (jump) detection. If zeta = NULL (Default), the threshold function will be calculated based on theoretical results.}
+\item{zeta}{The jump detection threshold. If \code{NULL}, calculate the threshold
+from the data at \code{h_tau}.}
 
-\item{kernel}{The smoothing kernel used for estimation, including "epan" (Default, the Epanechnikov kernel), "rect", "gauss", "gausvar", and "quar".}
+\item{kernel}{The smoothing kernel. Choices are \code{"epan"} (Epanechnikov),
+\code{"rect"}, \code{"gauss"}, \code{"gausvar"}, and \code{"quar"}.}
 
-\item{NbGrid}{The number of grid points used for jump detection in each index dimension. Default is 101.}
+\item{NbGrid}{The number of points per index dimension in the search grid.}
 
-\item{npoly}{The degree of polynomial. Default is 1 for local linear smoothing.}
+\item{npoly}{The polynomial degree argument. The current smoother is local
+linear.}
 
-\item{nder}{The order of derivative, which should be smaller than npoly. Default is 0 for local linear smoothing.}
+\item{nder}{The derivative order for the threshold calculation. The fitted
+coefficients and jump estimates are evaluated at order zero.}
 
-\item{hkappa}{A numeric value (> 1) for neighborhood width adjustment in jump detection to avoid repeated identification of the same jump. Default is 2.}
+\item{hkappa}{The multiplier of \code{h_tau} used to space candidate jumps.}
 
-\item{Refine}{A boolean indicating whether to perform the Refining Stage (iterative refining) in jump detection.}
+\item{Refine}{Whether to refine estimates using jumps in other index dimensions.}
 
-\item{refine_tol}{The tolerance value for the Refining Stage. Default is 1e-4.}
+\item{refine_tol}{The Hausdorff distance tolerance for refinement.}
 
-\item{refine_maxiter}{The maximum number of iterations allowed in the Refining Stage. Default is 10.}
+\item{refine_maxiter}{The maximum number of refinement iterations.}
 
-\item{jumpcheck}{A boolean indicating whether to double check if the sizes of detected jumps are above the threshold value (zeta).}
+\item{jumpcheck}{Whether to require the absolute estimated jump size to exceed
+\code{zeta} after locating jumps.}
 
-\item{verbose}{A boolean indicating whether to output more information during function execution.}
+\item{verbose}{Whether to print fitting progress and detected jumps.}
+
+\item{h_1}{The first-stage bandwidth, if available. If both \code{h_1} and
+\code{rho_d_override} are omitted, use the original standalone offset.}
+
+\item{rho_d_override}{An optional nonnegative offset for estimating jump sizes.
+If supplied, it takes precedence over the offset calculated from \code{h_1}.}
 }
 \value{
-A list containing the tuning parameters used (h_tau, h_d, h_2, zeta, and rho_d) and the following fields: 
-\item{alp_est}{A list of estimated varying coefficient functions, including detected change point locations (jumptime), estimated jump sizes (jumpsize), and the estimated coefficient function values on the inputs (alp.hat)}
-\item{muout}{A vector of predicted response for the testing data (tout, xout).}
+A list containing the bandwidths, threshold, offset, and estimates.
+\describe{
+\item{alp_est}{Per-coefficient estimates including jump locations, signed
+sizes, and coefficient values in observed and prediction row order.}
+\item{muout}{Predicted responses when \code{xout} is supplied.}
+\item{refinement}{Refinement status, iterations, and jump-location trace.}
+}
 }
 \description{
-Jump detection and coefficient estimation for the varying coefficient model with jump points with given tuning parameters.
+Detect jumps and estimate varying coefficients at given bandwidths.
 }

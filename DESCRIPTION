@@ -1,13 +1,13 @@
 Package: MMVCM
 Type: Package
-Title: Jump detection and coefficient estimation for the semi-varying coefficient model with jump points (SVCJP)
-Version: 1.0
-Date: 2025-01-11
+Title: Jump detection and coefficient estimation for the multi-dimensional multi-threshold varying coefficient model (MMVCM)
+Version: 2.0
+Date: 2026-12-03
 Author: Pan Liu
-Maintainer: Pan Liu <panliu23@g.ucla.edu>
-Description: Jump detection and coefficient estimation for the semi-varying coefficient model with jump points (SVCJP).
+Maintainer: Pan Liu <PLiu6@mdanderson.org>
+Description: Jump detection and coefficient estimation for the multi-dimensional multi-threshold varying coefficient model (MMVCM).
 License: MIT + file LICENSE
 Encoding: UTF-8
-Imports: Rcpp (>= 1.0.9), RcppEigen, MASS, pracma, stats
+Imports: Rcpp (>= 1.0.9), RcppEigen, MASS, pracma, stats, utils
 LinkingTo: Rcpp, RcppEigen
 RoxygenNote: 7.3.2

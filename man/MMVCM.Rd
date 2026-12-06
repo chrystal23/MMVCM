@@ -20,64 +20,86 @@ MMVCM(
   npoly = 1,
   nder = 0,
   hkappa = 2,
-  Refine = T,
+  Refine = TRUE,
   refine_tol = 1e-04,
   refine_maxiter = 10,
-  verbose = T
+  verbose = TRUE
 )
 }
 \arguments{
-\item{tin}{A matrix containing the observed values of the index variables. Each column corresponds to one index variable.}
+\item{tin}{A matrix whose columns contain the index variables.}
 
-\item{yin}{A vector containing the observed values of the response.}
+\item{yin}{A numeric response vector or a one-column response matrix.}
 
-\item{xin}{A matrix containing the observed values of the covariates with varying coefficients. Each column corresponds to one covariate.}
+\item{xin}{A matrix whose columns contain covariates with varying coefficients.}
 
-\item{zin}{A matrix containing the observed values of the covariates with linear (non-varying) coefficients. Each column corresponds to one covariate.}
+\item{zin}{A matrix whose columns contain covariates with constant coefficients.}
 
-\item{win}{A vector of weights for each observation. If win = NULL (Default), equal weights will be assigned.}
+\item{win}{Observation weights. The default, \code{NULL}, gives equal weights.}
 
-\item{zeta}{The threshold value for change point (jump) detection. If zeta = NULL (Default), the threshold function will be calculated based on theoretical results.}
+\item{zeta}{A fixed nonnegative jump threshold. With \code{NULL}, a threshold
+is estimated at level 0.05 for each candidate scan bandwidth.}
 
-\item{bw.seq1}{A vector containing the candidate values for bandwidth selection in Part 1 (for h_1). If bw.seq1 = NULL (Default), the candidate values will be generated based on theoretical results.}
+\item{bw.seq1}{Positive candidates for the Stage 1 bandwidth \code{h_1}.
+The default uses a grid scaled by sample size and index dimension.}
 
-\item{bw.seq2}{A vector containing the candidate values for bandwidth selection in Part 2 (for h_tau, h_d, and h_2). If bw.seq2 = NULL (Default), the candidate values will be generated based on theoretical results.}
+\item{bw.seq2}{Positive base bandwidths for Stage 2. Candidates for \code{h_tau}
+use these values, and candidates for \code{h_d} use twice these values.
+The default uses a grid scaled by sample size and index dimension.}
 
-\item{kernel}{The smoothing kernel used for estimation, including "epan" (Default, the Epanechnikov kernel), "rect", "gauss", "gausvar", and "quar".}
+\item{kernel}{Smoothing kernel. One of \code{"epan"} (the default),
+\code{"rect"}, \code{"gauss"}, \code{"gausvar"}, and \code{"quar"}.}
 
-\item{NbGrid}{The number of grid points used for jump detection in each index dimension. Default is 101.}
+\item{NbGrid}{Number of scan points per index dimension.}
 
-\item{nRegGrid}{The number of grid points to generate output estimation, mainly for plotting purpose. Default is 101.}
+\item{nRegGrid}{Number of output grid points per index dimension.}
 
-\item{kFolds}{The number of folds for bandwidth cross validation selection. Default is 5.}
+\item{kFolds}{Number of cross-validation folds.}
 
-\item{npoly}{The degree of polynomial. Default is 1 for local linear smoothing.}
+\item{npoly}{Local polynomial degree. The default is 1 for local linear smoothing.}
 
-\item{nder}{The order of derivative, which should be smaller than npoly. Default is 0 for local linear smoothing.}
+\item{nder}{Derivative order passed to the smoother used to estimate the
+automatic threshold. The default is 0.}
 
-\item{hkappa}{A numeric value (> 1) for neighborhood width adjustment in jump detection to avoid repeated identification of the same jump. Default is 2.}
+\item{hkappa}{Factor multiplying \code{h_tau} to set the minimum separation
+between candidate jumps of a coefficient along one index.}
 
-\item{Refine}{A boolean indicating whether to perform the Refining Stage (iterative refining) in jump detection.}
+\item{Refine}{Whether to use iterative refinement for two or more index
+variables during cross-validation and the final fit.}
 
-\item{refine_tol}{The tolerance value for the Refining Stage. Default is 1e-4.}
+\item{refine_tol}{Hausdorff distance tolerance for refinement.}
 
-\item{refine_maxiter}{The maximum number of iterations allowed in the Refining Stage. Default is 10.}
+\item{refine_maxiter}{Maximum number of refinement iterations.}
 
-\item{verbose}{A boolean indicating whether to output more information during function execution.}
+\item{verbose}{Whether to report fitting progress.}
 }
 \value{
-A list containing the following fields: 
-\item{beta_hat}{A vector of estimated linear coefficients.}
-\item{alp_est}{A list of estimated varying coefficient functions, including detected change point locations (jumptime), estimated jump sizes (jumpsize), and the estimated coefficient function values on the inputs (alp.hat)}
-\item{yhat}{A vector of estimated response given the input.}
-\item{mse}{The mean squared error of response.}
-\item{tuning_parameters}{The tuning parameters selected for our MMVCM method, including h_1, h_tau, h_d, h_2, zeta, and rho_d.}
+A list with the following fields:
+\describe{
+\item{beta_hat}{Estimated constant coefficients.}
+\item{alp_est}{Estimated varying coefficients, including jump locations
+and sizes for each index and fitted values at the observed inputs.}
+\item{yhat}{Fitted responses in the original input order.}
+\item{mse}{Mean squared error of the fitted responses.}
+\item{tuning_parameters}{Selected \code{h_1}, \code{h_tau}, \code{h_d}, \code{h_2},
+\code{zeta}, and \code{rho_d}. Also available as \code{tunning_parameters} for
+compatibility with earlier versions.}
+\item{refinement}{Status and iteration history of the final refinement.}
+}
 }
 \description{
-Jump detection and coefficient estimation for the multi-dimensional multi-threshold varying coefficient model, which can have an unkown number of multi-dimensional jumps.
+Detect discontinuities and estimate coefficients in a semi-varying
+coefficient model with one or more index variables.
+}
+\details{
+Stage 1 selects \code{h_1} by held-out mean squared error. Stage 2
+first scores the scan bandwidth, jump-size bandwidth, and threshold at
+\code{h_2 = sqrt(h_tau * h_d)}. It then tunes \code{h_2} for the selected triple
+using the same folds. The final fit uses the revised jump-size offset
+based on the selected \code{h_1}.
 }
 \examples{
-data(syn_data_2d)
-res_2d <- MMVCM(tin = tin, yin = yin, xin = xin, zin = zin)
-
+data(syn_data_1d)
+set.seed(123)
+res_1d <- MMVCM(tin = tin, yin = yin, xin = xin, zin = zin)
 }

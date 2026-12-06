@@ -1,42 +1,61 @@
-
-
-#' @title Multi-dimensional multi-threshold varying coefficient model (MMVCM)
+#' Multi-dimensional multi-threshold varying coefficient model (MMVCM)
 #'
-#' @description Jump detection and coefficient estimation for the multi-dimensional multi-threshold varying coefficient model, which can have an unkown number of multi-dimensional jumps.
+#' Detect discontinuities and estimate coefficients in a semi-varying
+#' coefficient model with one or more index variables.
 #'
-#' @param tin A matrix containing the observed values of the index variables. Each column corresponds to one index variable.
-#' @param yin A vector containing the observed values of the response.
-#' @param xin A matrix containing the observed values of the covariates with varying coefficients. Each column corresponds to one covariate.
-#' @param zin A matrix containing the observed values of the covariates with linear (non-varying) coefficients. Each column corresponds to one covariate.
-#' @param win A vector of weights for each observation. If win = NULL (Default), equal weights will be assigned.
-#' @param zeta The threshold value for change point (jump) detection. If zeta = NULL (Default), the threshold function will be calculated based on theoretical results.
-#' @param bw.seq1 A vector containing the candidate values for bandwidth selection in Part 1 (for h_1). If bw.seq1 = NULL (Default), the candidate values will be generated based on theoretical results.
-#' @param bw.seq2 A vector containing the candidate values for bandwidth selection in Part 2 (for h_tau, h_d, and h_2). If bw.seq2 = NULL (Default), the candidate values will be generated based on theoretical results.
-#' @param kernel The smoothing kernel used for estimation, including "epan" (Default, the Epanechnikov kernel), "rect", "gauss", "gausvar", and "quar".
-#' @param NbGrid The number of grid points used for jump detection in each index dimension. Default is 101.
-#' @param nRegGrid The number of grid points to generate output estimation, mainly for plotting purpose. Default is 101.
-#' @param kFolds The number of folds for bandwidth cross validation selection. Default is 5.
-#' @param npoly The degree of polynomial. Default is 1 for local linear smoothing.
-#' @param nder The order of derivative, which should be smaller than npoly. Default is 0 for local linear smoothing.
-#' @param hkappa A numeric value (> 1) for neighborhood width adjustment in jump detection to avoid repeated identification of the same jump. Default is 2.
-#' @param Refine A boolean indicating whether to perform the Refining Stage (iterative refining) in jump detection.
-#' @param refine_tol The tolerance value for the Refining Stage. Default is 1e-4.
-#' @param refine_maxiter The maximum number of iterations allowed in the Refining Stage. Default is 10.
-#' @param verbose A boolean indicating whether to output more information during function execution.
+#' @param tin A matrix whose columns contain the index variables.
+#' @param yin A numeric response vector or a one-column response matrix.
+#' @param xin A matrix whose columns contain covariates with varying coefficients.
+#' @param zin A matrix whose columns contain covariates with constant coefficients.
+#' @param win Observation weights. The default, `NULL`, gives equal weights.
+#' @param zeta A fixed nonnegative jump threshold. With `NULL`, a threshold
+#'   is estimated at level 0.05 for each candidate scan bandwidth.
+#' @param bw.seq1 Positive candidates for the Stage 1 bandwidth `h_1`.
+#'   The default uses a grid scaled by sample size and index dimension.
+#' @param bw.seq2 Positive base bandwidths for Stage 2. Candidates for `h_tau`
+#'   use these values, and candidates for `h_d` use twice these values.
+#'   The default uses a grid scaled by sample size and index dimension.
+#' @param kernel Smoothing kernel. One of `"epan"` (the default),
+#'   `"rect"`, `"gauss"`, `"gausvar"`, and `"quar"`.
+#' @param NbGrid Number of scan points per index dimension.
+#' @param nRegGrid Number of output grid points per index dimension.
+#' @param kFolds Number of cross-validation folds.
+#' @param npoly Local polynomial degree. The default is 1 for local linear smoothing.
+#' @param nder Derivative order passed to the smoother used to estimate the
+#'   automatic threshold. The default is 0.
+#' @param hkappa Factor multiplying `h_tau` to set the minimum separation
+#'   between candidate jumps of a coefficient along one index.
+#' @param Refine Whether to use iterative refinement for two or more index
+#'   variables during cross-validation and the final fit.
+#' @param refine_tol Hausdorff distance tolerance for refinement.
+#' @param refine_maxiter Maximum number of refinement iterations.
+#' @param verbose Whether to report fitting progress.
 #'
-#' @return A list containing the following fields: 
-#' \item{beta_hat}{A vector of estimated linear coefficients.}
-#' \item{alp_est}{A list of estimated varying coefficient functions, including detected change point locations (jumptime), estimated jump sizes (jumpsize), and the estimated coefficient function values on the inputs (alp.hat)}
-#' \item{yhat}{A vector of estimated response given the input.}
-#' \item{mse}{The mean squared error of response.}
-#' \item{tuning_parameters}{The tuning parameters selected for our MMVCM method, including h_1, h_tau, h_d, h_2, zeta, and rho_d.}
+#' @details Stage 1 selects `h_1` by held-out mean squared error. Stage 2
+#'   first scores the scan bandwidth, jump-size bandwidth, and threshold at
+#'   `h_2 = sqrt(h_tau * h_d)`. It then tunes `h_2` for the selected triple
+#'   using the same folds. The final fit uses the revised jump-size offset
+#'   based on the selected `h_1`.
+#'
+#' @return A list with the following fields:
+#'   \describe{
+#'     \item{beta_hat}{Estimated constant coefficients.}
+#'     \item{alp_est}{Estimated varying coefficients, including jump locations
+#'       and sizes for each index and fitted values at the observed inputs.}
+#'     \item{yhat}{Fitted responses in the original input order.}
+#'     \item{mse}{Mean squared error of the fitted responses.}
+#'     \item{tuning_parameters}{Selected `h_1`, `h_tau`, `h_d`, `h_2`,
+#'       `zeta`, and `rho_d`. Also available as `tunning_parameters` for
+#'       compatibility with earlier versions.}
+#'     \item{refinement}{Status and iteration history of the final refinement.}
+#'   }
 #'
 #' @examples
-#' data(syn_data_2d)
-#' res_2d <- MMVCM(tin = tin, yin = yin, xin = xin, zin = zin)
-#' 
+#' data(syn_data_1d)
+#' set.seed(123)
+#' res_1d <- MMVCM(tin = tin, yin = yin, xin = xin, zin = zin)
+#' @md
 #' @export
-
 MMVCM <- function(tin, 
                   yin, 
                   xin, 
@@ -52,21 +71,39 @@ MMVCM <- function(tin,
                   npoly = 1, 
                   nder = 0,  
                   hkappa = 2,
-                  Refine = T,
+                  Refine = TRUE,
                   refine_tol = 1e-4,
                   refine_maxiter = 10,
-                  verbose = T){
+                  verbose = TRUE){
   
   kernel = match.arg(kernel)
+  if (!is.matrix(tin) || !is.matrix(xin) || !is.matrix(zin) ||
+      nrow(tin) != nrow(xin) || nrow(tin) != nrow(zin) ||
+      length(yin) != nrow(tin) || ncol(tin) < 1L) {
+    stop("tin, xin, zin, and yin must have the same number of observations.", call. = FALSE)
+  }
   
   n = dim(xin)[1]
   p = dim(xin)[2]
   q = dim(zin)[2]
   m = dim(tin)[2]
+  if (length(kFolds) != 1L || !is.finite(kFolds) || kFolds < 2L ||
+      kFolds > n || kFolds != floor(kFolds) || n - ceiling(n / kFolds) < 6L) {
+    stop("kFolds must give at least two folds and six training observations per fold.",
+         call. = FALSE)
+  }
+  if (length(NbGrid) != 1L || !is.finite(NbGrid) || NbGrid < 2L || NbGrid != floor(NbGrid)) {
+    stop("NbGrid must be an integer of at least two.", call. = FALSE)
+  }
+  if (length(nRegGrid) != 1L || !is.finite(nRegGrid) ||
+      nRegGrid < 1L || nRegGrid != floor(nRegGrid)) {
+    stop("nRegGrid must be a positive integer.", call. = FALSE)
+  }
   
   t_ord = order(tin[,1])
   
   # weight
+  win_fit = NULL
   if (is.null(win)) {
     win = rep(1, n)
     win = win/sum(win)
@@ -74,10 +111,12 @@ MMVCM <- function(tin,
     if (length(win) != n){
       stop("The length of provided weight win does not match data dimension.")
     }
-    if (sum(win>=0) < n){
-      stop("Weight win needs to be a vector of nonnegative numbers.")
+    if (!is.numeric(win) || any(!is.finite(win) | win < 0) ||
+        !is.finite(sum(win)) || sum(win) <= 0) {
+      stop("win must contain finite nonnegative weights with a positive, finite sum.")
     }
     win = win[t_ord]
+    win_fit = win
     win = win/sum(win)
   }
 
@@ -92,6 +131,18 @@ MMVCM <- function(tin,
   if (is.null(bw.seq1)) bw.seq1 = seq(from = bw1_base/2, to = bw1_base*2, length.out = bw_rn)
   bw2_base = max(bw1_base*2, n^{-0.225}/2.3*m)
   if (is.null(bw.seq2)) bw.seq2 = seq(from = bw2_base/3*2, to = bw2_base*3/2, length.out = bw_rn)
+  if (!is.numeric(bw.seq1) || !length(bw.seq1) ||
+      any(!is.finite(bw.seq1) | bw.seq1 <= 0)) {
+    stop("bw.seq1 must contain positive finite bandwidths.")
+  }
+  if (!is.numeric(bw.seq2) || !length(bw.seq2) ||
+      any(!is.finite(2*bw.seq2) | bw.seq2 <= 0)) {
+    stop("bw.seq2 must contain positive finite bandwidths.")
+  }
+  if (!is.null(zeta) &&
+      (!is.numeric(zeta) || length(zeta) != 1L || !is.finite(zeta) || zeta < 0)) {
+    stop("zeta must be a nonnegative finite number or NULL.")
+  }
   
   ##### Part 1: Estimation of the linear part
   
@@ -118,38 +169,36 @@ MMVCM <- function(tin,
       wtrain <- win[-theFolds[[i]]]
       
       coef_cv1 = tryCatch(
-        CPPlwls2d_s1(bw = bw.seq1[j], kernel_type = kernel, win = wtrain,
-                     tin = ttrain, yin = ytrain, xin = xtrain, zin = ztrain, tout = ttest, npoly = npoly),
-        error=function(err) {
-          return(Inf)
-        })
-      
-      nan_rate <- length(which(is.nan(coef_cv1[,1]))) / length(ytest)
-      if (nan_rate > 0.2) warning('Bandwidth h1 =', bw.seq1[j], 'too small for Part 1 CV.')
-      tid <- which(!is.nan(coef_cv1[,1]))
+        withCallingHandlers(
+          CPPlwls2d_s1(bw = bw.seq1[j], kernel_type = kernel, win = wtrain,
+                       tin = ttrain, yin = ytrain, xin = xtrain, zin = ztrain,
+                       tout = ttest, npoly = npoly),
+          warning = function(w) {
+            if (startsWith(conditionMessage(w), "Cannot do the estimation with less than ")) {
+              invokeRestart("muffleWarning")
+            }
+          }),
+        error = function(err) NULL)
+      if (is.null(coef_cv1)) next
+
+      tid <- which(is.finite(coef_cv1[,1]))
+      nan_rate <- (length(ytest) - length(tid)) / length(ytest)
+      if (nan_rate >= 0.2) next
       beta_cv1 = colMeans(coef_cv1[tid, -c(1:(p+1)), drop=F])
       alp_cv1 = coef_cv1[tid, 1:(p+1), drop=F]
       
-      yhat_cv1 = rowMeans(cbind(1, xtest[tid, , drop=F]) * alp_cv1) + ztest[tid, , drop=F] %*% beta_cv1
+      yhat_cv1 = rowSums(cbind(1, xtest[tid, , drop=F]) * alp_cv1) + ztest[tid, , drop=F] %*% beta_cv1
       
-      cv1[j,i] = sum((ytest[tid] - c(yhat_cv1))^2)
-      if (nan_rate >= 0.5) cv1[j,i] = Inf
-      # print(cv1)
-      if(is.na(cv1[j,i]) || is.nan(cv1[j,i])){
-        cv1[j,i] = Inf
-      }
+      if (all(is.finite(yhat_cv1))) cv1[j,i] = mean((ytest[tid] - c(yhat_cv1))^2)
       
     }
   }
   
-  if(min(cv1) == Inf){
-    stop("All bandwidths result in infinite CV costs. (Part 1)")
+  cvMean = rowMeans(cv1)
+  if (!any(is.finite(cvMean))) {
+    stop("No Stage 1 bandwidth produced a usable fit in every fold.")
   }
-  
-  cvMean = apply(cv1, c(1), mean)
-  cvMeanid = which(cvMean == min(cvMean), arr.ind=TRUE)
-  bopt1 = bw.seq1[cvMeanid];
-  names(bopt1) = c('h_1')
+  bopt1 = bw.seq1[which.min(cvMean)]
   
   ## Use the chosen bandwidth h_1 to estimate beta
   
@@ -158,7 +207,8 @@ MMVCM <- function(tin,
   beta_est = CPPlwls2d_s1(bw = h_1, kernel_type = kernel, win = win,
                           tin = tin, yin = yin, xin = xin, zin = zin,
                           tout = tin, npoly = npoly)[,-c(1:(p+1)), drop=F]
-  tid <- which(!is.nan(beta_est[,1]))
+  tid <- which(rowSums(!is.finite(beta_est)) == 0L)
+  if (!length(tid)) stop("Stage 1 could not estimate the constant coefficients.")
   beta_hat = colMeans(beta_est[tid, , drop=F])
   
   #
@@ -170,82 +220,40 @@ MMVCM <- function(tin,
   
   if (verbose) message('Part 2: Estimation of the nonparametric part.')
   
-  if(length(bw.seq2) == 1) {
-    h_tau = bw.seq2
-    h_d = 2 * bw.seq2
-    zeta = zetaFun(bw = bw.seq2, 
-                   tin = tin, yin = yin_s2, xin = xin, win = win,
-                   npoly = npoly, nder = nder, kernel = kernel,
-                   nRegGrid = nRegGrid)
-  } else {
-    
-    ## select by CV procedure
-    if (verbose) message('  Selecting tuning parameters (h_tau, h_d, h_2) for Part 2 ...')
-    tunings = CVbandwidth(bw.seq2 = bw.seq2, zeta = zeta, win = win,
-                          tin = tin, yin = yin_s2, xin = xin,
-                          npoly = npoly, nder = nder, kernel = kernel,
-                          NbGrid = NbGrid, nRegGrid = nRegGrid,
-                          jumpcheck = T, kFolds = kFolds, 
-                          hkappa = hkappa)
-    h_tau = unname(tunings$bopt['h_tau'])
-    h_d = unname(tunings$bopt['h_d'])
-    zeta = tunings$zeta
-    
-    # k-fold cross validation to choose h_2
-    h2.seq = seq(from = h_tau+(h_d-h_tau)/20, to = h_d-(h_d-h_tau)/2,
-                 length.out = length(bw.seq2))
-    cv2 = array(Inf, dim = c(length(h2.seq), kFolds));
-    theFolds = SimpleFolds(1:n, kFolds)
-    
-    for (j in 1:length(h2.seq)) {
-      
-      for (i in 1:kFolds) {
-        
-        ttest <- tin[theFolds[[i]], , drop=F]
-        ytest <- yin_s2[theFolds[[i]]]
-        xtest <- xin[theFolds[[i]], , drop=F]
-        ttrain <- tin[-theFolds[[i]], , drop=F]
-        ytrain <- yin_s2[-theFolds[[i]]]
-        xtrain <- xin[-theFolds[[i]], , drop=F]
-        wtrain <- win[-theFolds[[i]]]
-        
-        muout = tryCatch(
-          CoefJump(tin = ttrain, yin = ytrain, xin = xtrain, win = wtrain,
-                   tout = ttest, xout = xtest,
-                   h_tau = h_tau, h_d = h_d, zeta = zeta, h_2 = h2.seq[j],
-                   jumpcheck = T, npoly=npoly, nder= nder,
-                   kernel = kernel,  NbGrid = NbGrid,
-                   hkappa = hkappa, verbose = F)$muout,
-          error=function(err) {
-            return(Inf)
-          })
-        nan_rate <- length(which(is.nan(muout))) / length(ytest)
-        if (nan_rate > 0.2) warning('Bandwidth: h_2=', h2.seq[j], 'too small for varying coef CV.')
-        tid <- which(!is.nan(muout))
-        
-        cv2[j,i] = sum((ytest[tid] - muout[tid])^2)
-        # print(cv2)
-        if(is.na(cv2[j,i]) || is.nan(cv2[j,i]) || nan_rate>0.2){
-          cv2[j,i] = Inf;
-        }
-        
-      }
+  # Build the package's candidate pool for the revised two-pass Stage 2 CV.
+  widths = unique(bw.seq2)
+  pairs = expand.grid(ht = widths, hd = 2*widths)
+  pairs = pairs[pairs$hd > 1.5*pairs$ht, , drop=FALSE]
+  tunings = withCallingHandlers({
+    if (is.null(zeta)) {
+      cutoffs = vapply(widths, zetaFun, numeric(1L), tin = tin, yin_s2 = yin_s2,
+                       xin = xin, win = win, npoly = npoly, nder = nder, kernel = kernel,
+                       nRegGrid = nRegGrid)
+      pairs$zeta = cutoffs[match(pairs$ht, widths)]
+    } else {
+      pairs$zeta = zeta
     }
-    
-    if(min(cv2) == Inf){
-      stop("All bandwidths resulted in infinite CV costs. (Part 2, h_2)")
+    stage2_pool = do.call(rbind, lapply(seq_len(nrow(pairs)), function(i) {
+      pair = pairs[i, ]
+      gap = pair$hd - pair$ht
+      data.frame(pair, h2 = seq(pair$ht + gap/20, pair$hd - gap/2,
+                               length.out = length(bw.seq2)), row.names = NULL)
+    }))
+    CVbandwidth(stage2_pool = stage2_pool, win = win, tin = tin, yin = yin_s2,
+                       xin = xin, h_1 = h_1, npoly = npoly, nder = nder, kernel = kernel,
+                       NbGrid = NbGrid, refined = TRUE, kFolds = kFolds, hkappa = hkappa,
+                       RefiningStage = Refine, refine_tol = refine_tol,
+                       refine_maxiter = refine_maxiter)
+  }, warning = function(w) {
+    if (startsWith(conditionMessage(w), "Cannot do the estimation with less than ")) {
+      invokeRestart("muffleWarning")
     }
-    
-    cvMean = apply(cv2, c(1), mean)
-    cvMeanid = which(cvMean == min(cvMean), arr.ind=TRUE)
-    if (length(dim(cvMeanid))>1 && dim(cvMeanid)[1]>1) cvMeanid = cvMeanid[floor(dim(cvMeanid)[1]/2),]
-    bopt2 = h2.seq[cvMeanid];
-    names(bopt2) = c('h_2')
-    
-    h_2 = unname(bopt2)
-    
-  }
-  
+  })
+  h_tau = tunings$selected$ht
+  h_d = tunings$selected$hd
+  h_2 = tunings$selected$h2
+  zeta = tunings$selected$zeta
+
   ##
   if (verbose) {
     message('  Bandwidths for Part 2: ', 'h_tau = ', h_tau, '; h_d = ', h_d, '; h_2 = ', h_2)
@@ -255,19 +263,20 @@ MMVCM <- function(tin,
   ###
   obsGrid = tin
   ## cut in the region [h, 1-h]
-  regGrid = apply(obsGrid, 2, function(x){
-    seq( max(min(x), h_tau), min(max(x), 1- h_tau), length.out = nRegGrid)
+  regGrid = lapply(seq_len(m), function(ell) {
+    x = obsGrid[, ell]
+    seq(max(min(x), h_tau), min(max(x), 1 - h_tau), length.out = nRegGrid)
   })
-  regGrid = as.matrix(expand.grid(as.data.frame(regGrid)))
+  regGrid = as.matrix(expand.grid(regGrid))
   
   # Get the mean function using the bandwidth estimated above:
-  smcObj = CoefJump(tin = tin, yin = yin_s2, xin = xin, win = win, 
+  smcObj = CoefJump(tin = tin, yin = yin_s2, xin = xin, win = win_fit,
                     tout = regGrid, xout = NULL,
                     h_tau = h_tau, h_d = h_d, zeta = zeta, h_2 = h_2,
                     jumpcheck = T, npoly = npoly, nder = nder, 
                     kernel = kernel, NbGrid = NbGrid,
                     hkappa = hkappa,
-                    Refine = T,
+                    h_1 = h_1, Refine = Refine,
                     refine_tol = refine_tol,
                     refine_maxiter = refine_maxiter,
                     verbose = verbose)
@@ -275,7 +284,8 @@ MMVCM <- function(tin,
   alpha_hat <- sapply(smcObj$alp_est, function(z) z$alp.hat)
   yhat <- c(zin %*% beta_hat + rowSums(alpha_hat * cbind(1, xin)))
   
-  mse <- mean((yhat[!is.na(yhat)]-yin[!is.na(yhat)])^2)
+  finite = is.finite(yhat)
+  mse <- mean((yhat[finite] - yin[finite])^2)
   
   if (verbose) message('MSE: ', mse)
   
@@ -301,90 +311,171 @@ MMVCM <- function(tin,
                                         rho_d = unname(smcObj$rho_d))
   )
   
+  res$tuning_parameters = res$tunning_parameters
+  res$refinement = smcObj$refinement
   return(res)
   
   
 }
 
-
-
-
-
-#' @title Varying coefficient model with jump points 
-#'
-#' @description Jump detection and coefficient estimation for the varying coefficient model with jump points with given tuning parameters.
-#'
-#' @param tin A matrix containing the observed values of the index variables. Each column corresponds to one index variable.
-#' @param yin A vector containing the observed values of the response.
-#' @param xin A matrix containing the observed values of the covariates. Each column corresponds to one covariate.
-#' @param win A vector of weights for each observation. If win = NULL (Default), equal weights will be assigned.
-#' @param tout A matrix containing the testing values of the index variables. Default is NULL.
-#' @param xout A matrix containing the testing values of the covariates. Default is NULL.
-#' @param h_tau The bandwidth for jump location estimation.
-#' @param h_d The bandwidth for jump size estimation.
-#' @param h_2 The bandwidth for local kernel smoothing.
-#' @param zeta The threshold value for change point (jump) detection. If zeta = NULL (Default), the threshold function will be calculated based on theoretical results.
-#' @param kernel The smoothing kernel used for estimation, including "epan" (Default, the Epanechnikov kernel), "rect", "gauss", "gausvar", and "quar".
-#' @param NbGrid The number of grid points used for jump detection in each index dimension. Default is 101.
-#' @param npoly The degree of polynomial. Default is 1 for local linear smoothing.
-#' @param nder The order of derivative, which should be smaller than npoly. Default is 0 for local linear smoothing.
-#' @param hkappa A numeric value (> 1) for neighborhood width adjustment in jump detection to avoid repeated identification of the same jump. Default is 2.
-#' @param Refine A boolean indicating whether to perform the Refining Stage (iterative refining) in jump detection.
-#' @param refine_tol The tolerance value for the Refining Stage. Default is 1e-4.
-#' @param refine_maxiter The maximum number of iterations allowed in the Refining Stage. Default is 10.
-#' @param jumpcheck A boolean indicating whether to double check if the sizes of detected jumps are above the threshold value (zeta).
-#' @param verbose A boolean indicating whether to output more information during function execution.
-#'
-#' @return A list containing the tuning parameters used (h_tau, h_d, h_2, zeta, and rho_d) and the following fields: 
-#' \item{alp_est}{A list of estimated varying coefficient functions, including detected change point locations (jumptime), estimated jump sizes (jumpsize), and the estimated coefficient function values on the inputs (alp.hat)}
-#' \item{muout}{A vector of predicted response for the testing data (tout, xout).}
-#' 
+#' @title Varying coefficient model with jump points
+#' @description Detect jumps and estimate varying coefficients at given bandwidths.
+#' @param tin A matrix of observed index variables, with one variable per column.
+#' @param yin A vector of observed responses.
+#' @param xin A matrix of observed covariates, with one covariate per column.
+#' @param win A vector of nonnegative observation weights. The default assigns
+#'   equal weights.
+#' @param tout A matrix of prediction index values. The default uses `tin`.
+#' @param xout A matrix of prediction covariates. Supply one row per row of
+#'   `tout` to obtain predicted responses.
+#' @param h_tau The bandwidth for locating jumps.
+#' @param h_d The bandwidth for estimating jump sizes.
+#' @param h_2 The bandwidth for smoothing after subtracting the estimated jumps.
+#' @param zeta The jump detection threshold. If `NULL`, calculate the threshold
+#'   from the data at `h_tau`.
+#' @param kernel The smoothing kernel. Choices are `"epan"` (Epanechnikov),
+#'   `"rect"`, `"gauss"`, `"gausvar"`, and `"quar"`.
+#' @param NbGrid The number of points per index dimension in the search grid.
+#' @param npoly The polynomial degree argument. The current smoother is local
+#'   linear.
+#' @param nder The derivative order for the threshold calculation. The fitted
+#'   coefficients and jump estimates are evaluated at order zero.
+#' @param hkappa The multiplier of `h_tau` used to space candidate jumps.
+#' @param Refine Whether to refine estimates using jumps in other index dimensions.
+#' @param refine_tol The Hausdorff distance tolerance for refinement.
+#' @param refine_maxiter The maximum number of refinement iterations.
+#' @param jumpcheck Whether to require the absolute estimated jump size to exceed
+#'   `zeta` after locating jumps.
+#' @param verbose Whether to print fitting progress and detected jumps.
+#' @param h_1 The first-stage bandwidth, if available. If both `h_1` and
+#'   `rho_d_override` are omitted, use the original standalone offset.
+#' @param rho_d_override An optional nonnegative offset for estimating jump sizes.
+#'   If supplied, it takes precedence over the offset calculated from `h_1`.
+#' @return A list containing the bandwidths, threshold, offset, and estimates.
+#'   \describe{
+#'     \item{alp_est}{Per-coefficient estimates including jump locations, signed
+#'     sizes, and coefficient values in observed and prediction row order.}
+#'     \item{muout}{Predicted responses when `xout` is supplied.}
+#'     \item{refinement}{Refinement status, iterations, and jump-location trace.}
+#'   }
+#' @md
 #' @export
-#' 
-
-CoefJump <- function(tin, 
-                     yin, 
-                     xin, 
-                     win = NULL, 
-                     tout = NULL, 
+CoefJump <- function(tin,
+                     yin,
+                     xin,
+                     win = NULL,
+                     tout = NULL,
                      xout = NULL,
-                     h_tau, 
-                     h_d, 
+                     h_tau,
+                     h_d,
                      h_2,
-                     zeta, 
+                     zeta = NULL,
                      kernel= c("epan", "rect", "gauss", "gausvar", "quar"),
                      NbGrid = 101,
-                     npoly = 1, 
-                     nder = 0, 
-                     hkappa = 2, 
-                     Refine = F, 
-                     refine_tol = 1e-4, 
+                     npoly = 1,
+                     nder = 0,
+                     hkappa = 2,
+                     Refine = FALSE,
+                     refine_tol = 1e-4,
                      refine_maxiter = 10,
-                     jumpcheck = T,
-                     verbose = T) {
-  
+                     jumpcheck = TRUE,
+                     verbose = TRUE,
+                     h_1 = NULL,
+                     rho_d_override = NULL) {
+
   kernel = match.arg(kernel)
+  if (!is.matrix(tin) || !is.numeric(tin) || ncol(tin) < 1L ||
+      nrow(tin) < 6L || any(!is.finite(tin))) {
+    stop("tin must be a finite numeric matrix with at least six rows and one column.")
+  }
+  n = nrow(tin)
+  p = ncol(xin)
+  m = ncol(tin)
+  if (!is.matrix(xin) || !is.numeric(xin) || nrow(xin) != n ||
+      !is.numeric(yin) || length(yin) != n) {
+    stop("xin and yin must contain one row and one response per observation in tin.")
+  }
+
   if (is.null(tout)) tout = tin
-  
+  if (!is.matrix(tout) || !is.numeric(tout) || ncol(tout) != m || any(!is.finite(tout))) {
+    stop("tout must be a finite numeric matrix with the same number of columns as tin.")
+  }
+  if (is.numeric(xout) && is.null(dim(xout)) && p == 1L) xout = matrix(xout, ncol = 1L)
+  if (!is.null(xout) && (!is.matrix(xout) || !is.numeric(xout) ||
+                       ncol(xout) != p || nrow(xout) != nrow(tout))) {
+    stop("xout must have one row per prediction and the same number of columns as xin.")
+  }
+  if (length(NbGrid) != 1L || !is.finite(NbGrid) || NbGrid < 2L || NbGrid != floor(NbGrid)) {
+    stop("NbGrid must be an integer of at least two.")
+  }
+  if (!is.numeric(h_tau) || length(h_tau) != 1L || !is.finite(h_tau) || h_tau <= 0 ||
+      !is.numeric(h_d) || length(h_d) != 1L || !is.finite(h_d) || h_d <= 0) {
+    stop("h_tau and h_d must be finite positive bandwidths.")
+  }
+  if (!is.null(h_2) &&
+      (!is.numeric(h_2) || length(h_2) != 1L || !is.finite(h_2) || h_2 <= 0)) {
+    stop("h_2 must be a finite positive bandwidth.")
+  }
+  if (!is.numeric(hkappa) || length(hkappa) != 1L || !is.finite(hkappa) || hkappa < 0) {
+    stop("hkappa must be a finite nonnegative number.")
+  }
+
+  t_ord = order(tin[, 1])
+  if (is.null(win)) {
+    win = rep(1 / n, n)
+  } else {
+    if (!is.numeric(win) || length(win) != n || any(!is.finite(win) | win < 0)) {
+      stop("win must contain one finite nonnegative weight per observation.")
+    }
+    win = win[t_ord]
+    total = sum(win)
+    if (!is.finite(total) || total <= 0) stop("win must have a positive, finite sum.")
+    # Keep the already normalized training weights supplied by Stage 2 CV.
+    if (!is.null(h_2)) win = win / total
+  }
+  tin = tin[t_ord, , drop = FALSE]
+  yin = yin[t_ord]
+  xin = xin[t_ord, , drop = FALSE]
+
+  if (is.null(zeta)) {
+    zeta = zetaFun(bw = h_tau, tin = tin, yin_s2 = yin, xin = xin, win = win,
+                   npoly = npoly, nder = nder, kernel = kernel)
+  }
+  if (!is.numeric(zeta) || length(zeta) != 1L || !is.finite(zeta) || zeta < 0) {
+    stop("zeta must be a finite nonnegative threshold.")
+  }
+
+  if (!is.null(rho_d_override)) {
+    jump_offset = rho_d_override
+  } else if (is.null(h_1)) {
+    jump_offset = 0.25 * (h_tau^2 + sqrt(log(n) / (n * h_tau)) * h_tau)
+  } else {
+    if (!is.numeric(h_1) || length(h_1) != 1L || !is.finite(h_1) || h_1 <= 0) {
+      stop("h_1 must be a finite positive number.")
+    }
+    a_n = sqrt(m) * h_tau + sqrt(log(n) / (n * h_tau^m)) +
+      sqrt(m) * h_1 + sqrt(log(n) / (n * h_1^m))
+    jump_offset = 0.01 * h_tau * a_n * log(n)
+  }
+  if (!is.numeric(jump_offset) || length(jump_offset) != 1L ||
+      !is.finite(jump_offset) || jump_offset < 0) {
+    stop("The jump-size offset must be a finite nonnegative number.")
+  }
+
   ##### Searching Stage
-  
+
   if (verbose) message('  Searching Stage starts...')
-  
-  n = dim(xin)[1]
-  p = dim(xin)[2]
-  m = dim(tin)[2]
-  
+
   yyin <- yin
-  
+
   res <- vector(mode = 'list', length = p+1)
   names(res) <- paste0('alpha', c(0:p))
-  
+
   rho_d = NULL
-  
-  CP_set = matrix(data = NA, nrow = 0, ncol = 3)
-  
+  cached_grids = vector('list', m)
+
   for (ell in 1:m) {
-    
+
     tin_dm = tin
     tin_dm[, c(1, ell)] = tin[, c(ell, 1)]
     tord = order(tin_dm[, 1])
@@ -392,403 +483,334 @@ CoefJump <- function(tin,
     xin_dm = xin[tord, ,drop=F]
     yin_dm = yin[tord]
     win_dm = win[tord]
-    
-    # Generate basic grids for jump detect:
-    obsGrid = tin_dm;
-    if(is.null(NbGrid)){
-      jumpGrid = obsGrid
-    } else {
-      jumpGrid = apply(obsGrid, 2, function(x){
-        seq( max(min(x), h_tau), min(max(x), 1- h_tau), length.out = NbGrid)
-      })
-      D_h <- jumpGrid[, 1]
-      jumpGrid[, c(1, m)] = jumpGrid[, c(m, 1)]
-      jumpGrid = as.matrix(expand.grid(as.data.frame(jumpGrid)))
-      jumpGrid[, c(1, m)] = jumpGrid[, c(m, 1)] # to ensure the first column varies the slowest
-    }
-    
-    ## Local linear estimate based on one-sided kernel
-    ##
+
+    # Generate basic grids for jump detection.
+    obsGrid = tin_dm
+    jumpGrid = apply(obsGrid, 2, function(x) {
+      seq(max(min(x), h_tau), min(max(x), 1 - h_tau), length.out = NbGrid)
+    })
+    D_h <- jumpGrid[, 1]
+    othergrid = as.list(as.data.frame(jumpGrid[, -1, drop = FALSE]))
+    jumpGrid[, c(1, m)] = jumpGrid[, c(m, 1)]
+    jumpGrid = as.matrix(expand.grid(as.data.frame(jumpGrid)))
+    jumpGrid[, c(1, m)] = jumpGrid[, c(m, 1)] # the first column varies the slowest
+
+    ## Local linear estimate based on one-sided kernels
     alp_est_lr = CPPlwls2d_s2_LR(bw = h_tau, kernel_type = kernel, win = win_dm,
                                  tin = tin_dm, yin = yin_dm, xin = xin_dm, tout = jumpGrid, npoly = npoly)
-    alp_est_left = alp_est_lr[,1:(p+1), drop=F]
-    alp_est_right = alp_est_lr[,-c(1:(p+1)), drop=F]
-    
+    alp_est_left = alp_est_lr[, 1:(p+1), drop = FALSE]
+    alp_est_right = alp_est_lr[, -c(1:(p+1)), drop = FALSE]
+
+    cached_grids[[ell]] = list(jumpGrid = jumpGrid, D_h = D_h, othergrid = othergrid,
+                              difference = alp_est_right - alp_est_left,
+                              tin = tin_dm, xin = xin_dm, yin = yin_dm, win = win_dm)
+
     for (j in 1:(p+1)) {
-      
-      res[[j]][[ell]] = vector(mode = 'list', length = 2)
-      names(res[[j]][[ell]]) = c('jumptime','jumpsize')
-      
-      alpj_diff = alp_est_right[,j] - alp_est_left[,j]
-      
-      ###################
-      ## Integrate over t\ell
-      
-      # alpj_diff_abs = sapply(1:NbGrid, function(ii) mean( alpj_diff_abs[jumpGrid[,1] == D_h[ii]] ))
-      alpj_diff_abs = abs(sapply(1:NbGrid, function(ii) mean( alpj_diff[jumpGrid[,1] == D_h[ii]] )))
-      alpj_diff_abs = abs(alpj_diff_abs)
-      
+
+      ## Integrate the signed contrast over the other coordinates.
+      alpj_diff = cached_grids[[ell]]$difference[, j]
+      alpj_diff_abs = abs(colMeans(matrix(alpj_diff, ncol = length(D_h))))
+
       alpj_diff_time = D_h[order(-alpj_diff_abs)]
       alpj_diff_size = alpj_diff_abs[order(-alpj_diff_abs)]
-      
-      ## only focus on jumps size that are bigger than zeta
-      timeindex = which(abs(alpj_diff_size) > zeta)
-      ll=length(timeindex)
-      
-      if (ll > 0) {
-        
-        alpj_diff_time=alpj_diff_time[timeindex]
-        alpj_diff_size=alpj_diff_size[timeindex]
-        
-        # find cluster centers
-        alpj_jumptime=alpj_diff_time[1]
-        alpj_jumpsize=alpj_diff_size[1]
-        for (i in 2:ll){
-          if (sum(abs(alpj_diff_time-alpj_jumptime[i-1]) > hkappa * h_tau) >0){ 
-            index=which(abs(alpj_diff_time-alpj_jumptime[i-1]) > hkappa * h_tau)
-            alpj_diff_time = alpj_diff_time[index]
-            alpj_diff_size = alpj_diff_size[index]
-            alpj_jumptime=append(alpj_jumptime, alpj_diff_time[1])
-            alpj_jumpsize=append(alpj_jumpsize, alpj_diff_size[1])
-          }
-          else{
-            break
-          }
-        }
-        alpj_jumpsize_h_tau = alpj_jumpsize[order(alpj_jumptime)]
-        alpj_jumptime = sort(alpj_jumptime)
-        
-        ## jumpcheck step to estimate jump size
-        # rho_d = 1.1*h_tau^2
-        rho_d = 0.25*(h_tau^2 + sqrt(log(n)/(n*h_tau))*h_tau)
-        names(rho_d) = c("rho")
+
+      ## Only consider contrasts above the threshold.
+      alpj_diff_time = alpj_diff_time[which(alpj_diff_size > zeta)]
+      alpj_jumptime = numeric(0)
+      while (length(alpj_diff_time)) {
+        alpj_jumptime = c(alpj_jumptime, alpj_diff_time[1])
+        alpj_diff_time = alpj_diff_time[abs(alpj_diff_time - alpj_diff_time[1]) > hkappa * h_tau]
+      }
+      alpj_jumptime = sort(alpj_jumptime)
+
+      res[[j]][[ell]] = list(jumptime = NULL, jumpsize = NULL)
+      if (length(alpj_jumptime)) {
+        rho_d = c(rho = unname(jump_offset))
         jumpset_l = c(alpj_jumptime - rho_d)
         jumpset_r = c(alpj_jumptime + rho_d)
-        othergrid = apply(obsGrid[, -c(1), drop=F], 2, function(x){
-          seq( max(min(x), h_tau), min(max(x), 1- h_tau), length.out = NbGrid)
-        }, simplify = F)
         jumpset_l_grid = as.matrix(expand.grid(c(othergrid, list(jumpset_l))))
         jumpset_r_grid = as.matrix(expand.grid(c(othergrid, list(jumpset_r))))
-        if (m>1) {
-          jumpset_l_grid = jumpset_l_grid[,c(m, 1:(m-1))]
-          jumpset_r_grid = jumpset_r_grid[,c(m, 1:(m-1))]
+        if (m > 1L) {
+          jumpset_l_grid = jumpset_l_grid[, c(m, 1:(m-1)), drop = FALSE]
+          jumpset_r_grid = jumpset_r_grid[, c(m, 1:(m-1)), drop = FALSE]
         }
-        
-        ## jump size based on the bandwidth h_d
-        alpj_est_lr_l = CPPlwls2d_s2_LR(bw = h_d, kernel_type = kernel, win = win,
-                                        tin = tin_dm, yin = yin_dm, xin = xin_dm, 
-                                        tout = jumpset_l_grid,
-                                        npoly = npoly)
-        alpj_est_lr_r = CPPlwls2d_s2_LR(bw = h_d, kernel_type = kernel, win = win,
-                                        tin = tin_dm, yin = yin_dm, xin = xin_dm, 
-                                        tout = jumpset_r_grid,
-                                        npoly = npoly)
-        alpj_jumpsize_h_d = alpj_est_lr_r[,p+1+j] - alpj_est_lr_l[,j]
-        
-        alpj_jumpsize_h_d = sapply(1:length(jumpset_l), 
-                                   function(ii) mean( alpj_jumpsize_h_d[jumpGrid[,1] == D_h[ii]] ))
-        
-        
-        ## jumpcheck step for the jump location
-        if(jumpcheck){
-          alpj_jumptime = alpj_jumptime[abs(alpj_jumpsize_h_d) > zeta]
-          alpj_jumpsize_h_d = alpj_jumpsize_h_d[abs(alpj_jumpsize_h_d) > zeta]
+
+        ## Signed jump sizes at bandwidth h_d
+        alpj_est_lr_l = CPPlwls2d_s2_LR(bw = h_d, kernel_type = kernel, win = win_dm,
+                                       tin = tin_dm, yin = yin_dm, xin = xin_dm,
+                                       tout = jumpset_l_grid, npoly = npoly)
+        alpj_est_lr_r = CPPlwls2d_s2_LR(bw = h_d, kernel_type = kernel, win = win_dm,
+                                       tin = tin_dm, yin = yin_dm, xin = xin_dm,
+                                       tout = jumpset_r_grid, npoly = npoly)
+        alpj_jumpsize_h_d = alpj_est_lr_r[, p+1+j] - alpj_est_lr_l[, j]
+        alpj_jumpsize_h_d = colMeans(matrix(alpj_jumpsize_h_d, ncol = length(jumpset_l)))
+
+        keep = is.finite(alpj_jumpsize_h_d)
+        if (jumpcheck) keep = keep & abs(alpj_jumpsize_h_d) > zeta
+        alpj_jumptime = alpj_jumptime[keep]
+        alpj_jumpsize_h_d = alpj_jumpsize_h_d[keep]
+
+        if (length(alpj_jumptime)) {
+          res[[j]][[ell]] = list(jumptime = alpj_jumptime, jumpsize = alpj_jumpsize_h_d)
         }
-        
-        if(length(alpj_jumptime)==0){
-          alpj_jumptime = NULL
-          # if (verbose) cat('alpha_', j-1, 'no.', ell, 'dimension --- no change point after refine.', '\n')
-        } else {
-          res[[j]][[ell]]$jumptime = alpj_jumptime
-          res[[j]][[ell]]$jumpsize = alpj_jumpsize_h_d
-          # if (verbose) cat('alpha_', j-1, 'no.', ell, 'dimension --- change point at:', 
-          #                  alpj_jumptime, '  jump size:', alpj_jumpsize_h_d, '\n')
-        }
-        
-      } else {
-        alpj_jumptime = NULL
-        # if (verbose) cat('alpha_', j-1, 'no.', ell, 'dimension --- no change point after refine.', '\n')
       }
-      
-      if (!is.null(alpj_jumptime)) {
-        for (jumpid in 1:length(alpj_jumptime)) CP_set = rbind(CP_set, c(ell, j, alpj_jumptime[jumpid]))
-      }
-      
     }
-    
   }
-  
+
   ##### Refining Stage
-  
-  if (m == 1 && Refine) {
-    Refine = F
-    message('  Refining is not needed when m=1.')
-  }
-  
-  if (Refine && nrow(CP_set) > 0) { 
-    
+
+  initial_jump_sets = lapply(res, function(term) lapply(term, `[[`, 'jumptime'))
+  seen_states = list(initial_jump_sets)
+  refinement_trace = list()
+  update_trace = list()
+  iterations = 0L
+  refinement_status = 'not_applicable'
+  bw_amp = 1 / 3
+
+  if (Refine && m >= 2L) {
+    if (!is.numeric(refine_tol) || length(refine_tol) != 1L || !is.finite(refine_tol) ||
+        refine_tol < 0 || !is.numeric(refine_maxiter) || length(refine_maxiter) != 1L ||
+        !is.finite(refine_maxiter) || refine_maxiter < 1L || refine_maxiter != floor(refine_maxiter)) {
+      stop("Refinement requires a nonnegative tolerance and a positive integer iteration limit.")
+    }
     if (verbose) message('  Refining Stage starts...')
-    
-    for (refine_iter in 1:refine_maxiter) {
-      
-      if (verbose) message('    iteration ', refine_iter)
-      
-      CP_set_prev = CP_set
-      
+    refinement_status = 'iteration_limit'
+
+    for (refine_iter in seq_len(refine_maxiter)) {
+      iterations = refine_iter
+      old_jumps = lapply(res, function(term) lapply(term, `[[`, 'jumptime'))
+
       for (ell in 1:m) {
-        
-        tin_dm = tin
-        tin_dm[, c(1, ell)] = tin[, c(ell, 1)]
-        tord = order(tin_dm[, 1])
-        tin_dm = tin_dm[tord, ,drop=F]
-        xin_dm = xin[tord, ,drop=F]
-        yin_dm = yin[tord]
-        win_dm = win[tord]
-        
-        CP_set = CP_set[CP_set[,1] != ell, , drop = F]
-        CP_set_dm = CP_set
-        CP_set_dm[CP_set_dm[,1] == 1, 1] = ell
-        
-        # Generate basic grids for jump detect:
-        obsGrid = tin_dm;
-        if(is.null(NbGrid)){
-          jumpGrid = obsGrid
-        } else {
-          jumpGrid = apply(obsGrid, 2, function(x){
-            seq( max(min(x), h_tau), min(max(x), 1- h_tau), length.out = NbGrid)
-          })
-          D_h <- jumpGrid[, 1]
-          jumpGrid[, c(1, m)] = jumpGrid[, c(m, 1)]
-          jumpGrid = as.matrix(expand.grid(as.data.frame(jumpGrid)))
-          jumpGrid[, c(1, m)] = jumpGrid[, c(m, 1)] # to ensure the first column varies the slowest
-        }
-        
-        ## Local linear estimate based on one-sided kernel
-        ##
-        alp_est_lr = CPPlwls2d_s2_LR(bw = h_tau, kernel_type = kernel, win = win_dm,
-                                     tin = tin_dm, yin = yin_dm, xin = xin_dm, tout = jumpGrid, npoly = npoly)
-        alp_est_left = alp_est_lr[,1:(p+1), drop=F]
-        alp_est_right = alp_est_lr[,-c(1:(p+1)), drop=F]
-        
+        grid = cached_grids[[ell]]
+        tin_dm = grid$tin
+        xin_dm = grid$xin
+        yin_dm = grid$yin
+        win_dm = grid$win
+        jumpGrid = grid$jumpGrid
+        othergrid = grid$othergrid
+        D_h = grid$D_h
+
         for (j in 1:(p+1)) {
-          
-          res[[j]][[ell]] = vector(mode = 'list', length = 2)
-          names(res[[j]][[ell]]) = c('jumptime','jumpsize')
-          
-          alpj_diff = alp_est_right[,j] - alp_est_left[,j]
-          
-          ###################
-          ## Integrate over t\ell except for the neighborhoods of change points on other dimensions
-          
-          alpj_diff_abs = sapply(1:NbGrid, function(ii) {
-            
-            jumpGrid_sub = jumpGrid[jumpGrid[,1] == D_h[ii],]
-            alpj_diff_sub = alpj_diff[jumpGrid[,1] == D_h[ii]]
-            
-            for (ell_temp in 2:m) {
-              if (length(which(CP_set_dm[,1] == ell_temp & CP_set_dm[,2] == j)) == 0) next
-              jp_ell = CP_set_dm[CP_set_dm[,1] == ell_temp & CP_set_dm[,2] == j, 3]
-              isext_fun = function(x) !any(x > jp_ell-h_tau & x < jp_ell+h_tau)
-              sub_id = which(sapply(jumpGrid_sub[,ell_temp], isext_fun))
-              jumpGrid_sub = jumpGrid_sub[sub_id,]
-              alpj_diff_sub = alpj_diff_sub[sub_id]
+
+          ## Exclude neighborhoods of other same-coefficient jumps.
+          valid_idx = rep(TRUE, nrow(jumpGrid))
+          for (k in seq_len(m)[-ell]) {
+            column = if (k == 1L) ell else k
+            for (tau in res[[j]][[k]]$jumptime) {
+              valid_idx[abs(jumpGrid[, column] - tau) <= bw_amp * h_tau] = FALSE
             }
-            
-            if (length(alpj_diff_sub) < length(alpj_diff)/2) NaN
-            else mean(alpj_diff_sub)
-          })
-          
-          if (any(is.nan(alpj_diff_abs))) alpj_diff_abs = abs(sapply(1:NbGrid, function(ii) mean( alpj_diff[jumpGrid[,1] == D_h[ii]] )))
-          
+          }
+          update_trace[[length(update_trace) + 1L]] = list(
+            iter = refine_iter, coefficient = j - 1L, coordinate = ell,
+            retained_fraction = mean(valid_idx), retained_nodes = sum(valid_idx),
+            total_nodes = length(valid_idx))
+
+          ## Integrate the signed contrast over the retained grid.
+          retained = matrix(valid_idx, ncol = length(D_h))
+          alpj_diff = matrix(grid$difference[, j], ncol = length(D_h))
+          alpj_diff[!retained] = 0
+          counts = colSums(retained)
+          alpj_diff_abs = colSums(alpj_diff) / counts
+          alpj_diff_abs[counts == 0L] = 0
           alpj_diff_abs = abs(alpj_diff_abs)
-          
+
           alpj_diff_time = D_h[order(-alpj_diff_abs)]
           alpj_diff_size = alpj_diff_abs[order(-alpj_diff_abs)]
-          
-          ## only focus on jumps size that are bigger than zeta
-          timeindex = which(abs(alpj_diff_size) > zeta)
-          ll=length(timeindex)
-          
-          if (ll > 0) {
-            
-            alpj_diff_time=alpj_diff_time[timeindex]
-            alpj_diff_size=alpj_diff_size[timeindex]
-            
-            # find cluster centers
-            alpj_jumptime=alpj_diff_time[1]
-            alpj_jumpsize=alpj_diff_size[1]
-            for (i in 2:ll){
-              if (sum(abs(alpj_diff_time-alpj_jumptime[i-1]) > hkappa * h_tau) >0){ 
-                index=which(abs(alpj_diff_time-alpj_jumptime[i-1]) > hkappa * h_tau)
-                alpj_diff_time = alpj_diff_time[index]
-                alpj_diff_size = alpj_diff_size[index]
-                alpj_jumptime=append(alpj_jumptime, alpj_diff_time[1])
-                alpj_jumpsize=append(alpj_jumpsize, alpj_diff_size[1])
-              }
-              else{
-                break
-              }
-            }
-            alpj_jumpsize_h_tau = alpj_jumpsize[order(alpj_jumptime)]
-            alpj_jumptime = sort(alpj_jumptime)
-            
-            ## refine stage to estimate jump size
-            # rho_d = 1.1*h_tau^2
-            rho_d = 0.25*(h_tau^2 + sqrt(log(n)/(n*h_tau))*h_tau)
-            names(rho_d) = c("rho")
+
+          ## Only consider contrasts above the threshold.
+          alpj_diff_time = alpj_diff_time[which(alpj_diff_size > zeta)]
+          alpj_jumptime = numeric(0)
+          while (length(alpj_diff_time)) {
+            alpj_jumptime = c(alpj_jumptime, alpj_diff_time[1])
+            alpj_diff_time = alpj_diff_time[abs(alpj_diff_time - alpj_diff_time[1]) > hkappa * h_tau]
+          }
+          alpj_jumptime = sort(alpj_jumptime)
+
+          res[[j]][[ell]] = list(jumptime = NULL, jumpsize = NULL)
+          if (length(alpj_jumptime)) {
+            rho_d = c(rho = unname(jump_offset))
             jumpset_l = c(alpj_jumptime - rho_d)
             jumpset_r = c(alpj_jumptime + rho_d)
-            othergrid = apply(obsGrid[, -c(1), drop=F], 2, function(x){
-              seq( max(min(x), h_tau), min(max(x), 1- h_tau), length.out = NbGrid)
-            }, simplify = F)
             jumpset_l_grid = as.matrix(expand.grid(c(othergrid, list(jumpset_l))))
             jumpset_r_grid = as.matrix(expand.grid(c(othergrid, list(jumpset_r))))
-            if (m>1) {
-              jumpset_l_grid = jumpset_l_grid[,c(m, 1:(m-1))]
-              jumpset_r_grid = jumpset_r_grid[,c(m, 1:(m-1))]
+            if (m > 1L) {
+              jumpset_l_grid = jumpset_l_grid[, c(m, 1:(m-1)), drop = FALSE]
+              jumpset_r_grid = jumpset_r_grid[, c(m, 1:(m-1)), drop = FALSE]
             }
-            
-            ## jump size based on the bandwidth h_d
-            alpj_est_lr_l = CPPlwls2d_s2_LR(bw = h_d, kernel_type = kernel, win = win,
-                                            tin = tin_dm, yin = yin_dm, xin = xin_dm, 
-                                            tout = jumpset_l_grid,
-                                            npoly = npoly)
-            alpj_est_lr_r = CPPlwls2d_s2_LR(bw = h_d, kernel_type = kernel, win = win,
-                                            tin = tin_dm, yin = yin_dm, xin = xin_dm, 
-                                            tout = jumpset_r_grid,
-                                            npoly = npoly)
-            
-            alpj_jumpsize_h_d = alpj_est_lr_r[,p+1+j] - alpj_est_lr_l[,j]
-            
-            alpj_jumpsize_h_d = sapply(1:length(jumpset_l),
-                                       function(ii) mean( alpj_jumpsize_h_d[jumpGrid[,1] == D_h[ii]] ))
-            
-            ## refine the jump location
-            if(jumpcheck){
-              alpj_jumptime = alpj_jumptime[abs(alpj_jumpsize_h_d) > zeta]
-              alpj_jumpsize_h_d = alpj_jumpsize_h_d[abs(alpj_jumpsize_h_d) > zeta]
+
+            ## Signed jump sizes at bandwidth h_d
+            alpj_est_lr_l = CPPlwls2d_s2_LR(bw = h_d, kernel_type = kernel, win = win_dm,
+                                           tin = tin_dm, yin = yin_dm, xin = xin_dm,
+                                           tout = jumpset_l_grid, npoly = npoly)
+            alpj_est_lr_r = CPPlwls2d_s2_LR(bw = h_d, kernel_type = kernel, win = win_dm,
+                                           tin = tin_dm, yin = yin_dm, xin = xin_dm,
+                                           tout = jumpset_r_grid, npoly = npoly)
+            alpj_jumpsize_h_d = alpj_est_lr_r[, p+1+j] - alpj_est_lr_l[, j]
+            alpj_jumpsize_h_d = colMeans(matrix(alpj_jumpsize_h_d, ncol = length(jumpset_l)))
+
+            keep = is.finite(alpj_jumpsize_h_d)
+            if (jumpcheck) keep = keep & abs(alpj_jumpsize_h_d) > zeta
+            alpj_jumptime = alpj_jumptime[keep]
+            alpj_jumpsize_h_d = alpj_jumpsize_h_d[keep]
+
+            if (length(alpj_jumptime)) {
+              res[[j]][[ell]] = list(jumptime = alpj_jumptime, jumpsize = alpj_jumpsize_h_d)
             }
-            
-            if(length(alpj_jumptime)==0){
-              alpj_jumptime = NULL
-              res[[j]][[ell]]$jumptime = NULL
-              res[[j]][[ell]]$jumpsize = NULL
-              # if (verbose) cat('alpha_', j-1, 'no.', ell, 'dimension --- no change point after refine.', '\n')
-            } else {
-              res[[j]][[ell]]$jumptime = alpj_jumptime
-              res[[j]][[ell]]$jumpsize = alpj_jumpsize_h_d
-              # if (verbose) cat('alpha_', j-1, 'no.', ell, 'dimension --- change point at:', 
-              #                  alpj_jumptime, '  jump size:', alpj_jumpsize_h_d, '\n')
-            }
-            
-          } else {
-            alpj_jumptime = NULL
-            res[[j]][[ell]]$jumptime = NULL
-            res[[j]][[ell]]$jumpsize = NULL
-            # if (verbose) cat('alpha_', j-1, 'no.', ell, 'dimension --- no change point after refine.', '\n')
           }
-          
-          if (!is.null(alpj_jumptime)) {
-            for (jumpid in 1:length(alpj_jumptime)) CP_set = rbind(CP_set, c(ell, j, alpj_jumptime[jumpid]))
-          }
-          
         }
-        
       }
-      
-      if (pracma::hausdorff_dist(CP_set, CP_set_prev) < refine_tol) {
-        message('    Refining stage successfully converges.')
+
+      new_jumps = lapply(res, function(term) lapply(term, `[[`, 'jumptime'))
+      max_dist = 0
+      for (j in 1:(p+1)) {
+        for (ell in 1:m) {
+          t_old = old_jumps[[j]][[ell]]
+          t_new = new_jumps[[j]][[ell]]
+          if (is.null(t_old) && is.null(t_new)) {
+            dist = 0
+          } else if (is.null(t_old) || is.null(t_new)) {
+            dist = Inf
+          } else {
+            dist1 = max(sapply(t_old, function(t) min(abs(t - t_new))))
+            dist2 = max(sapply(t_new, function(t) min(abs(t - t_old))))
+            dist = max(dist1, dist2)
+          }
+          max_dist = max(max_dist, dist)
+        }
+      }
+      previous_match = which(vapply(seen_states, identical, TRUE, y = new_jumps))
+      cycle_length = if (length(previous_match))
+        refine_iter - (utils::tail(previous_match, 1L) - 1L) else NA_integer_
+      refinement_trace[[refine_iter]] = list(iter = refine_iter, hausdorff = max_dist,
+                                              jump_sets = new_jumps, cycle_length = cycle_length)
+      seen_states[[length(seen_states) + 1L]] = new_jumps
+      if (max_dist < refine_tol) {
+        refinement_status = 'converged'
+        if (verbose) message('  Refining Stage converged in ', refine_iter, ' iteration(s).')
         break
       }
-      else if (refine_iter == refine_maxiter && verbose) message('  Refining stage fails to converge.')
-      
     }
-    
+    if (verbose && refinement_status == 'iteration_limit') message('  Refining stage fails to converge.')
   }
-  
-  if (verbose) message('Jump detection results:')
-  
-  for (ell in 1:m){
-    for (j in 1:(p+1)){
-      
+
+  if (verbose) message('  Final jump estimates:')
+
+  for (ell in 1:m) {
+    grid = cached_grids[[ell]]
+    tin_dm = grid$tin
+    xin_dm = grid$xin
+    yin_dm = grid$yin
+    win_dm = grid$win
+    othergrid = grid$othergrid
+
+    for (j in 1:(p+1)) {
       alpj_jumptime = res[[j]][[ell]]$jumptime
-      alpj_jumpsize_h_d = res[[j]][[ell]]$jumpsize
-      
-      if (is.null(alpj_jumptime)) {
-        
-        yyin <- yyin
-        
-        if (verbose) message('  alpha_', j-1, ' no. ', ell, ' dimension --- no jump.')
-        
-      } else{
-        
-        ysubstr <- sapply(tin[, ell], 
-                          function(z) sum(alpj_jumpsize_h_d*(z >= alpj_jumptime)))
-        yyin <- yyin - ysubstr * cbind(1,xin)[,j]
-        
-        if (verbose) message('  alpha_', j-1, ' no. ', ell, ' dimension --- jump location: ', 
-                             paste(alpj_jumptime, collapse = ', '), '  jump size: ', paste(alpj_jumpsize_h_d, collapse = ', '))
+
+      ## Confirm the final signed sizes before adjusting the response.
+      if (length(alpj_jumptime)) {
+        rho_d = c(rho = unname(jump_offset))
+        jumpset_l = c(alpj_jumptime - rho_d)
+        jumpset_r = c(alpj_jumptime + rho_d)
+        jumpset_l_grid = as.matrix(expand.grid(c(othergrid, list(jumpset_l))))
+        jumpset_r_grid = as.matrix(expand.grid(c(othergrid, list(jumpset_r))))
+        if (m > 1L) {
+          jumpset_l_grid = jumpset_l_grid[, c(m, 1:(m-1)), drop = FALSE]
+          jumpset_r_grid = jumpset_r_grid[, c(m, 1:(m-1)), drop = FALSE]
+        }
+
+        ## Signed jump sizes at bandwidth h_d
+        alpj_est_lr_l = CPPlwls2d_s2_LR(bw = h_d, kernel_type = kernel, win = win_dm,
+                                       tin = tin_dm, yin = yin_dm, xin = xin_dm,
+                                       tout = jumpset_l_grid, npoly = npoly)
+        alpj_est_lr_r = CPPlwls2d_s2_LR(bw = h_d, kernel_type = kernel, win = win_dm,
+                                       tin = tin_dm, yin = yin_dm, xin = xin_dm,
+                                       tout = jumpset_r_grid, npoly = npoly)
+        alpj_jumpsize_h_d = alpj_est_lr_r[, p+1+j] - alpj_est_lr_l[, j]
+        alpj_jumpsize_h_d = colMeans(matrix(alpj_jumpsize_h_d, ncol = length(jumpset_l)))
+
+        keep = is.finite(alpj_jumpsize_h_d)
+        if (jumpcheck) keep = keep & abs(alpj_jumpsize_h_d) > zeta
+        alpj_jumptime = alpj_jumptime[keep]
+        alpj_jumpsize_h_d = alpj_jumpsize_h_d[keep]
+
+        if (length(alpj_jumptime)) {
+          res[[j]][[ell]] = list(jumptime = alpj_jumptime, jumpsize = alpj_jumpsize_h_d)
+          ysubstr <- sapply(tin[, ell], function(z) sum(alpj_jumpsize_h_d * (z >= alpj_jumptime)))
+          yyin <- yyin - ysubstr * cbind(1, xin)[, j]
+        } else {
+          res[[j]][[ell]] = list(jumptime = NULL, jumpsize = NULL)
+        }
       }
-      
+
+      if (verbose) {
+        if (length(alpj_jumptime)) {
+          message('    alpha_', j-1, ' dimension ', ell, ' at ',
+                   paste(alpj_jumptime, collapse = ', '), ' with size ',
+                   paste(alpj_jumpsize_h_d, collapse = ', '))
+        } else {
+          message('    alpha_', j-1, ' dimension ', ell, ' has no jump.')
+        }
+      }
     }
   }
-  
-  
+
+  refinement = list(enabled = Refine, applicable = m >= 2L, iterations = iterations,
+                    status = refinement_status, trace = refinement_trace, updates = update_trace,
+                    initial_jump_sets = initial_jump_sets, bw_amp = bw_amp, max_iter = refine_maxiter,
+                    tolerance = refine_tol, empty_action = 'zero', cycle_action = 'continue',
+                    integral = FALSE)
+  # Stage 2 CV reuses the adjusted response while tuning h_2.
+  if (is.null(h_2)) {
+    return(list(alp_est = res, adjusted = yyin, rho_d = rho_d, refinement = refinement))
+  }
+
   # alp: the smoothed alpha curves evaluated at tin
   gamma = CPPlwls2d_s2(bw = h_2, kernel_type = kernel, win = win,
                        tin = tin, yin = yyin, xin = xin, tout = tin, npoly = npoly)
-  
+
   # convert alpha to truncated tout
   gamma_out = CPPlwls2d_s2(bw = h_2, kernel_type = kernel, win = win,
                            tin = tin, yin = yyin, xin = xin, tout = tout, npoly = npoly)
-  
+
+  original_order = order(t_ord)
   for (j in 1:(p+1)) {
-    
-    res[[j]]$gamma.hat <- gamma[,j]
+
+    res[[j]]$gamma.hat <- gamma[original_order,j]
     res[[j]]$gamma.hat_out <- gamma_out[,j]
-    
+
     jump = rep(0, dim(tin)[1])
     jump_out = rep(0, dim(tout)[1])
-    
+
     for (ell in 1:m) {
       if (!is.null(res[[j]][[ell]]$jumptime))
         jump = jump + sapply(tin[, ell], function(z) sum(res[[j]][[ell]]$jumpsize * (z >= res[[j]][[ell]]$jumptime)))
       if (!is.null(res[[j]][[ell]]$jumptime))
         jump_out = jump_out + sapply(tout[, ell], function(z) sum(res[[j]][[ell]]$jumpsize * (z >= res[[j]][[ell]]$jumptime)))
     }
-    
-    res[[j]]$alp.hat <- gamma[,j] + jump
+
+    res[[j]]$alp.hat <- (gamma[,j] + jump)[original_order]
     res[[j]]$alp.hat_out <- gamma_out[,j] + jump_out
-    
+
   }
-  
-  
+
+
   if (is.null(xout)) {
     muout <- NULL
   } else {
-    alp_out <- sapply(res, function(z) z$alp.hat_out)
-    muout <- rowSums(alp_out * cbind(1, xout)) 
+    alp_out <- do.call(cbind, lapply(res, function(z) z$alp.hat_out))
+    muout <- rowSums(alp_out * cbind(1, xout))
   }
-  
-  
+
+
   return(list(alp_est = res,
-              muout = muout, 
-              h_tau = h_tau, 
-              h_d = h_d, 
+              muout = muout,
+              h_tau = h_tau,
+              h_d = h_d,
               h_2 = h_2,
-              zeta = zeta, 
-              rho_d = rho_d))
+              zeta = zeta,
+              rho_d = rho_d,
+              refinement = refinement))
 }
-
-
-
-
-
-
-
-
-
-######################## Create k folds
 
 SimpleFolds <- function(yy, k=10) {
   if (length(yy) > 1)
@@ -816,209 +838,178 @@ SimpleFolds <- function(yy, k=10) {
   return(samp)
 }
 
-
-
 ######################## Calculate threshold for change point detection
 
-zetaFun <- function(bw, 
-                    alpha = 0.01, 
-                    tin, 
-                    yin_s2, 
-                    xin, 
-                    win, 
-                    npoly = 1, 
-                    nder = 0, 
-                    kernel = 'epan',
-                    nRegGrid = 101, 
-                    cutoff = max,
-                    test_point = NULL){
-  
-  n <- dim(xin)[1]
-  m <- dim(tin)[2]
-  
-  ### epanechnikov kernel
-  K_Epa = function(u) 0.75 * (1 - u^2) * (abs(u) <= 1);
-  K_Epa_r = function(u, r) 0.75 * (1 - u^2) *u^r * (abs(u) <= 1);
-  nu0 = stats::integrate(K_Epa_r, 0, 1, r=0)$value
-  nu1 = stats::integrate(K_Epa_r, 0, 1, r=1)$value
-  nu2 = stats::integrate(K_Epa_r, 0, 1, r=2)$value
-  
-  nu0a = stats::integrate(K_Epa_r, -1, 1, r=0)$value
-  nu1a = stats::integrate(K_Epa_r, -1, 1, r=1)$value
-  nu2a = stats::integrate(K_Epa_r, -1, 1, r=2)$value
-  
-  K_Epa2 = function(u) (0.75 * (1 - u^2))^2 * (abs(u) <= 1);
-  K_Epa2_r = function(u, r) (0.75 * (1 - u^2))^2 *u^r * (abs(u) <= 1);
-  mu0 = stats::integrate(K_Epa2_r, 0, 1, r=0)$value
-  mu1 = stats::integrate(K_Epa2_r, 0, 1, r=1)$value
-  mu2 = stats::integrate(K_Epa2_r, 0, 1, r=2)$value
-  
-  KK_star1 = function(u) ( (nu2*nu0a * nu0*nu2a - (nu1*nu1a)^2) * nu0a - 
-                             (nu1*nu0a * nu0*nu2a - nu0*nu1a * nu1*nu1a) * nu0a * u - 
-                             (nu0*nu1a * nu2*nu0a - nu1*nu0a * nu1*nu1a) * nu1a ) / 
-    ( (nu2*nu0a * nu0*nu2a - (nu1*nu1a)^2) * nu0*nu0a - 
-        (nu1*nu0a * nu0*nu2a - nu0*nu1a * nu1*nu1a) * nu1*nu0a - 
-        (nu0*nu1a * nu2*nu0a - nu1*nu0a * nu1*nu1a) * nu0*nu1a ) *
-    (0.75 * (1 - u^2) * (abs(u) <= 1))
-  
-  KK_star2 = function(u) (KK_star1(u))^2
-  
-  KK_term = stats::integrate(KK_star2, 0, 1)$value
-  
-  obsGrid = tin
-  regGrid = seq( max(min(obsGrid[,1]), bw), min(max(obsGrid[,1]), 1-bw), length.out = nRegGrid)
-  
-  coef_hat <- CPPlwls2d_s2(bw = bw, 
-                           tin = tin, yin = yin_s2, xin = xin, win = win, 
-                           tout = obsGrid, kernel_type = kernel, 
-                           npoly = npoly, nder = nder)
-  yhat <- c(rowSums(coef_hat * cbind(1, xin)))
-  sigma2 <- mean((yhat-yin_s2)^2)
-  
-  if (m == 1){
-    df = stats::density(tin, kernel = 'rectangular')
-    if (is.null(test_point)) {
-      df_term =  cutoff( 1 / stats::approx(df$x, df$y, xout=regGrid)$y )
-    } else {
-      df_term = 1 / stats::approx(df$x, df$y, xout=test_point)$y
-    }
-  } else if (m == 2){
-    df = MASS::kde2d(x = tin[,1], y = tin[,2],
-                     h = c(bw, bw),
-                     n = nRegGrid, lims = c(max(min(obsGrid[,1]), bw), min(max(obsGrid[,1]), 1-bw),
-                                            max(min(obsGrid[,2]), bw), min(max(obsGrid[,2]), 1-bw)))
-    df_inv = 1/df$z
-    df_inv_int = apply(df_inv, 1, mean)
-    if (is.null(test_point)) {
-      df_term =  cutoff( df_inv_int )
-    } else {
-      df_term = stats::approx(df$x, df_inv_int, xout=test_point)$y
-    }
-  } else {
-    df = stats::density(tin[,1], kernel = 'rectangular')
-    if (is.null(test_point)) {
-      df_term =  cutoff( 1 / stats::approx(df$x, df$y, xout=regGrid)$y )
-    } else {
-      df_term = 1 / stats::approx(df$x, df$y, xout=test_point)$y
-    }
-  }
-  
-  Gamma <- t(cbind(1,xin)) %*% cbind(1,xin) / n
-  Gamma_term = cutoff(1/diag(Gamma))
-  
-  zeta <- stats::qnorm(1-alpha / 2) * sqrt( 2*sigma2 * df_term * Gamma_term * KK_term / (n*bw) + 4 * 1/n )  
-  
-  return(zeta)
-  
-}
+zetaFun <- function(bw, alpha = 0.05, tin, yin_s2, xin, win,
+                    npoly = 1, nder = 0, kernel = 'epan',
+                    nRegGrid = 101, cutoff = max, test_point = NULL) {
+  n <- nrow(xin)
+  K_Epa_r <- function(u, r) 0.75 * (1 - u^2) * u^r * (abs(u) <= 1)
+  K_Epa2_r <- function(u, r) (0.75 * (1 - u^2))^2 * u^r * (abs(u) <= 1)
+  nu0 <- stats::integrate(K_Epa_r, 0, 1, r = 0)$value
+  nu1 <- stats::integrate(K_Epa_r, 0, 1, r = 1)$value
+  nu2 <- stats::integrate(K_Epa_r, 0, 1, r = 2)$value
+  mu0 <- stats::integrate(K_Epa2_r, 0, 1, r = 0)$value
+  mu1 <- stats::integrate(K_Epa2_r, 0, 1, r = 1)$value
+  mu2 <- stats::integrate(K_Epa2_r, 0, 1, r = 2)$value
 
+  coef_hat <- CPPlwls2d_s2(bw = bw, tin = tin, yin = yin_s2, xin = xin, win = win,
+                           tout = tin, kernel_type = kernel, npoly = npoly, nder = nder)
+  design <- cbind(1, xin)
+  yhat <- rowSums(coef_hat * design)
+  yid <- which(is.finite(yhat))
+  sigma2 <- mean((yhat[yid] - yin_s2[yid])^2)
+
+  f.T <- apply(tin, 2L, function(t) {
+    regGrid <- if (is.null(test_point)) {
+      seq(max(min(t), bw), min(max(t), 1 - bw), length.out = nRegGrid)
+    } else test_point
+    df <- stats::density(t, kernel = 'rectangular')
+    cutoff(stats::approx(df$x, df$y, xout = regGrid)$y)
+  })
+  Gamma <- crossprod(design) / n
+  Lambdaj <- 2 * sigma2 / f.T *
+    (nu2^2 * mu0 - 2 * nu1 * nu2 * mu1 + nu1^2 * mu2) / (nu0 * nu2 - nu1^2)^2 *
+    cutoff(1 / diag(Gamma))
+  if (!all(is.finite(Lambdaj) & Lambdaj > 0)) {
+    stop('Cannot estimate a positive threshold scale at h_tau = ', bw, call. = FALSE)
+  }
+  stats::qnorm(1 - alpha / 2) * sqrt(max(Lambdaj) / (n * bw))
+}
 
 
 ######################## Cross validation bandwidth selection for Part 2
 
-CVbandwidth <- function(bw.seq2 = NULL, 
-                        zeta = NULL, 
-                        win = win,
-                        tin = tin, 
-                        yin = yin, 
-                        xin = xin,
-                        npoly = 1, 
-                        nder = 0, 
-                        kernel = 'epan',
-                        NbGrid, 
-                        nRegGrid, 
-                        jumpcheck = T, 
-                        kFolds = 5, 
-                        alpha = 0.01, 
-                        cutoff = max,
-                        hkappa = 2){
-  
-  m = dim(tin)[2]
-  n = dim(xin)[1]
-  p = dim(xin)[2]
-  
-  cv2 = array(Inf, dim = c(length(bw.seq2), length(bw.seq2), kFolds));
-  zeta.seq = rep(NA, length(bw.seq2))
-  
-  theFolds = SimpleFolds(1:n, kFolds)
-  
-  # cat('\n\n#############', 'CV procedure: \n')
-  
-  for (j in 1:length(bw.seq2)) {
-    
-    # cat('h_tau = ', bw.seq2[j], '\n')
-    
-    if (is.null(zeta)) {
-      ## obtain threshold value from the hypothesis test
-      zeta.seq[j] = zetaFun(bw = bw.seq2[j], alpha = alpha,
-                            tin = tin, yin = yin, xin = xin, win = win,
-                            npoly = npoly, nder = nder, kernel = kernel,
-                            nRegGrid = nRegGrid, cutoff = cutoff)
-      
-    } else zeta.seq[j] = zeta
-    
-    for (k in 1:length(bw.seq2)) {
-      
-      if (2*bw.seq2[k] <= 1.5*bw.seq2[j]) next
-      # cat('----h_d = ', 2*bw.seq2[k], ': ')
-      
-      for (i in 1:kFolds) {
-        
-        ttest <- tin[theFolds[[i]], , drop=F]
-        ytest <- yin[theFolds[[i]]]
-        xtest <- xin[theFolds[[i]], , drop=F]
-        ttrain <- tin[-theFolds[[i]], , drop=F]
-        ytrain <- yin[-theFolds[[i]]]
-        xtrain <- xin[-theFolds[[i]], , drop=F]
-        wtrain <- win[-theFolds[[i]]]
-        
-        muout = tryCatch(
-          CoefJump(tin = ttrain, yin = ytrain, xin = xtrain, win = wtrain, 
-                   tout = ttest, xout = xtest,
-                   h_tau = bw.seq2[j], h_d = 2*bw.seq2[k], zeta = zeta.seq[j], 
-                   h_2 = sqrt(bw.seq2[j] * 2*bw.seq2[k]),  # bw.seq2[j] + 1/2 * (2*bw.seq2[k] - bw.seq2[j]),  # sqrt(bw.seq2[j] * 2*bw.seq2[k]),  
-                   jumpcheck = jumpcheck, npoly=npoly, nder= nder, 
-                   kernel = kernel,  NbGrid = NbGrid, 
-                   hkappa = hkappa, verbose = F)$muout,
-          error=function(err) {
-            warning('Invalid bandwidth during stage 2 CV. Try enlarging the window size. h_tau=', bw.seq2[j], 
-                    ' h_d=', bw.seq2[k], ' the ', i, '-th fold \n')
-            return(Inf)
-          })
-        nan_rate <- length(which(is.nan(muout))) / length(ytest)
-        if (nan_rate > 0.2) warning('Bandwidth: h_tau=', bw.seq2[j], ' h_d=', 2*bw.seq2[k], 'too small for varying coef CV.')
-        tid <- which(!is.nan(muout))
-        
-        cv2[j,k,i] = sum((ytest[tid] - muout[tid])^2)
-        # print(cv2)
-        if(is.na(cv2[j,k,i]) || nan_rate > 0.5){
-          cv2[j,k,i] = Inf;
+CVbandwidth <- function(stage2_pool, win, tin, yin, xin,
+                        npoly = 1, nder = 0, kernel = 'epan', NbGrid,
+                        refined = TRUE, kFolds = 5, hkappa = 2,
+                        RefiningStage = TRUE, h_1 = NULL, refine_tol = 1e-4,
+                        refine_maxiter = 10) {
+  folds <- SimpleFolds(seq_len(nrow(tin)), kFolds)
+  detections <- new.env(parent = emptyenv())
+  score <- function(candidates) {
+    score_vcmcp_candidates(candidates, folds, tin, yin, xin, win, npoly, nder, kernel,
+                           NbGrid, refined, RefiningStage, hkappa, h_1, refine_tol,
+                           refine_maxiter, detections)
+  }
+  profile_stage2_cv(stage2_pool, score)
+}
+
+
+score_vcmcp_candidates <- function(candidates, folds, tin, yin, xin, win,
+                                   npoly, nder, kernel, NbGrid, refined, RefiningStage,
+                                   hkappa, h_1, refine_tol, refine_maxiter, detections) {
+  n <- nrow(tin)
+  sum_loss <- length(unique(lengths(folds))) > 1L
+  cost <- matrix(Inf, nrow(candidates), length(folds))
+  for (k in seq_along(folds)) {
+    ids <- folds[[k]]
+    train <- setdiff(seq_len(n), ids)
+    tin_train <- tin[train, , drop = FALSE]
+    xin_train <- xin[train, , drop = FALSE]
+    tin_test <- tin[ids, , drop = FALSE]
+    xin_test <- xin[ids, , drop = FALSE]
+    for (i in seq_len(nrow(candidates))) {
+      cc <- candidates[i, ]
+      key <- paste(k, sprintf('%.17g', cc$ht), sprintf('%.17g', cc$hd),
+                   sprintf('%.17g', cc$zeta), sep = '_')
+      pred <- tryCatch({
+        det <- detections[[key]]
+        if (is.null(det)) {
+          det <- CoefJump(tin = tin_train, yin = yin[train], xin = xin_train, win = win[train],
+                          tout = tin_test, xout = xin_test,
+                          h_tau = cc$ht, h_d = cc$hd, h_2 = NULL, zeta = cc$zeta,
+                          kernel = kernel, NbGrid = NbGrid, npoly = npoly, nder = nder,
+                          hkappa = hkappa, Refine = RefiningStage, refine_tol = refine_tol,
+                          refine_maxiter = refine_maxiter, jumpcheck = refined,
+                          verbose = FALSE, h_1 = h_1)
+          detections[[key]] <- det[c('alp_est', 'adjusted')]
         }
-        
-        # cat('MSE: ', mean(ytest[tid] - muout[tid])^2, '\n')
-        # cat('==')
-        
-        # cat('\n')
+        alpha <- CPPlwls2d_s2(cc$h2, kernel, win[train], tin_train, det$adjusted,
+                              xin_train, tin_test, npoly = npoly) + jump_matrix(det$alp_est, tin_test)
+        rowSums(alpha * cbind(1, xin_test))
+      }, error = function(error) rep(NA_real_, length(ids)))
+      stopifnot(length(pred) == length(ids))
+      if (all(is.finite(pred))) {
+        squared <- (yin[ids] - pred)^2
+        cost[i, k] <- if (sum_loss) sum(squared) else mean(squared)
       }
     }
   }
-  
-  
-  if(min(cv2) == Inf){
-    stop("All bandwidths resulted in infinite CV costs. (Part 2)")
+  scores <- rowMeans(cost)
+  if (!any(is.finite(scores))) {
+    stop('No candidate predicts the required CV observations.', call. = FALSE)
   }
-  
-  cvMean = apply(cv2, c(1,2), mean)
-  cvMeanid = which(cvMean == min(cvMean), arr.ind=TRUE)
-  if (length(dim(cvMeanid))>1 && dim(cvMeanid)[1]>1) cvMeanid = cvMeanid[floor(dim(cvMeanid)[1]/2),] # cvMeanid[dim(cvMeanid)[1],]
-  bopt2 = bw.seq2[cvMeanid[c(1,2)]];
-  names(bopt2) = c('h_tau', 'h_d')
-  bopt2['h_d'] = 2 * bopt2['h_d']
-  zeta = zeta.seq[cvMeanid[1]]
-  
-  boptList <- list('bopt' = bopt2, 'zeta' = zeta, 'cvMean' = cvMean)
-  
-  return(boptList)
-  
+  best <- which(scores == min(scores))
+  chosen <- best[ceiling(length(best) / 2)]
+  list(selected = candidates[chosen, , drop = FALSE])
 }
 
+
+profile_stage2_candidates <- function(stage2_pool) {
+  profile <- unique(stage2_pool[c('ht', 'hd', 'zeta')])
+  profile$h2 <- sqrt(profile$ht * profile$hd)
+  profile[c('ht', 'hd', 'h2', 'zeta')]
+}
+
+
+conditional_stage2_candidates <- function(stage2_pool, chosen) {
+  matching <- stage2_pool$ht == chosen$ht & stage2_pool$hd == chosen$hd &
+    stage2_pool$zeta == chosen$zeta
+  pool_h2 <- stage2_pool$h2[matching]
+  pool_h2 <- pool_h2[chosen$ht < pool_h2 & pool_h2 < chosen$hd]
+  h2 <- sort(unique(c(chosen$h2, pool_h2)))
+
+  # Fall back to an even interior grid when the winning triple has few widths.
+  if (length(h2) < 5L) {
+    h2 <- seq(chosen$ht, chosen$hd, length.out = 7L)[2:6]
+  }
+  stopifnot(anyDuplicated(h2) == 0L, all(chosen$ht < h2 & h2 < chosen$hd))
+  conditional <- chosen[rep(1L, length(h2)), , drop = FALSE]
+  conditional$h2 <- h2
+  rownames(conditional) <- NULL
+  conditional
+}
+
+
+profile_stage2_cv <- function(stage2_pool, score) {
+  keys <- c('ht', 'hd', 'h2', 'zeta')
+  stopifnot(is.data.frame(stage2_pool), nrow(stage2_pool) > 0L,
+            all(keys %in% names(stage2_pool)),
+            all(is.finite(as.matrix(stage2_pool[keys]))),
+            all(stage2_pool$ht > 0 & stage2_pool$ht < stage2_pool$hd),
+            all(stage2_pool$h2 > 0), all(stage2_pool$zeta >= 0))
+  profile <- profile_stage2_candidates(stage2_pool)
+  first <- score(profile)
+  score(conditional_stage2_candidates(stage2_pool, first$selected))
+}
+
+
+jump_matrix <- function(est, tin) {
+  out <- matrix(0, nrow(tin), length(est))
+  for (j in seq_along(est)) {
+    for (ell in seq_len(ncol(tin))) {
+      tau <- est[[j]][[ell]][['jumptime']]
+      dd <- est[[j]][[ell]][['jumpsize']]
+      if (length(tau)) {
+        out[, j] <- out[, j] + vapply(tin[, ell], function(t) sum(dd * (t >= tau)), 0.)
+      }
+    }
+  }
+  out
+}
+
+#' Simulated data for the one-index and two-index README examples
+#'
+#' Each example contains 2,000 observations generated with data seed 201.
+#'
+#' @format Calling \code{data(syn_data_1d)} or \code{data(syn_data_2d)}
+#'   loads four matrices. The columns of \code{tin} are the index variables,
+#'   \code{yin} contains the response, \code{xin} has two columns of
+#'   covariates with varying coefficients, and \code{zin} has three columns
+#'   of covariates with constant coefficients in the one-index example and
+#'   two in the two-index example.
+#' @name syn_data
+#' @aliases syn_data_2d tin yin xin zin
+#' @docType data
+NULL
