@@ -138,8 +138,8 @@ When calling the main function MMVCM, users may specify the following optional i
 
 - `win` A vector of weights for each observation. If win = NULL (Default), equal weights will be assigned.
 - `zeta` The threshold value for change point (jump) detection. If zeta = NULL (Default), the threshold function will be calculated based on theoretical results.
-- `bw.seq1` A vector containing the candidate values for bandwidth selection in Part 1 (for h_1). If bw.seq1 = NULL (Default), the candidate values will be generated based on theoretical results.
-- `bw.seq2` A vector containing the candidate values for bandwidth selection in Part 2 (for h_tau, h_d, and h_2). If bw.seq2 = NULL (Default), the candidate values will be generated based on theoretical results.
+- `bw.seq1` A vector containing the candidate values for bandwidth selection in Part 1 (for $h_1$). If bw.seq1 = NULL (Default), the candidate values will be generated based on theoretical results.
+- `bw.seq2` A vector containing the candidate values for bandwidth selection in Part 2 (for $h_\tau$, $h_d$, and $h_2$). If bw.seq2 = NULL (Default), the candidate values will be generated based on theoretical results.
 - `kernel` The smoothing kernel used for estimation, including "epan" (Default, the Epanechnikov kernel), "rect", "gauss", "gausvar", and "quar".
 - `NbGrid` The number of grid points used for jump detection in each index dimension. Default is 101.
 - `nRegGrid` The number of grid points to generate output estimation, mainly for plotting purpose. Default is 101.
