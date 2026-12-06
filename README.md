@@ -77,8 +77,6 @@ pdat_1d = data.frame(t1 = rep(tin[,1], dim(xin)[2]+1),
 library(ggplot2)
 ggplot(pdat_1d, aes(x = t1, y = coefficient)) + geom_point() + facet_wrap(~term)
 ```
-The figure below compares the fitted and true coefficient curves.
-
 <img src="man/figures/alpha_hat_1d.png" width="100%" />
 
 ---
@@ -132,8 +130,6 @@ lattice::cloud(coefficient~t1*t2 | term, data = pdat_2d,
                par.settings = list(axis.line=list(col="transparent"),
                                    fontsize = list(text = 9))) 
 ```
-The figure below shows the true coefficient surfaces on the left and the estimates on the right.
-
 <img src="man/figures/alpha_hat_2d.png" width="100%" />
 
 ### Optional Inputs
