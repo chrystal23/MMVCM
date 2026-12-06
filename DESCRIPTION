@@ -8,6 +8,7 @@ Maintainer: Pan Liu <PLiu6@mdanderson.org>
 Description: Jump detection and coefficient estimation for the multi-dimensional multi-threshold varying coefficient model (MMVCM).
 License: MIT + file LICENSE
 Encoding: UTF-8
-Imports: Rcpp (>= 1.0.9), RcppEigen, MASS, pracma, stats, utils
+Depends: R (>= 3.5.0)
+Imports: Rcpp (>= 1.0.9), stats, utils
 LinkingTo: Rcpp, RcppEigen
 RoxygenNote: 7.3.2
